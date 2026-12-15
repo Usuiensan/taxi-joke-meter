@@ -101,6 +101,14 @@ internal fun meterLayoutOrientation(widthDp: Float, heightDp: Float): MeterLayou
 fun MeterScreen(contentPadding: PaddingValues, runtime: MeterRuntimeSnapshot, controller: MeterController, onOpenFareSettings: () -> Unit = {}, onOpenDebug: () -> Unit = {}, onOpenReissue: () -> Unit = {}, locationAccess: LocationAccessState = LocationAccessState.LOCATION_READY, onRequestLocationPermission: () -> Unit = {}, onOpenAppSettings: () -> Unit = {}, onOpenLocationSettings: () -> Unit = {}, onShareReceipt: () -> Unit = {}, onShareSafetyReport: () -> Unit = {}, onOpenReport: () -> Unit = {}) {
     var passengerControlsVisible by rememberSaveable { mutableStateOf(false) }
     var reimbursementInputVisible by rememberSaveable { mutableStateOf(false) }
+    // Draft lives above the portrait/landscape branch: the overlay is a
+    // different composition instance per orientation, so state kept inside
+    // it would be lost on rotation.
+    var reimbursementDraft by rememberSaveable { mutableStateOf("") }
+    val openReimbursementInput = {
+        reimbursementDraft = if (runtime.tollChargesYen > 0L) runtime.tollChargesYen.toString() else ""
+        reimbursementInputVisible = true
+    }
     LaunchedEffect(runtime.meterState) {
         if (!canInputReimbursement(runtime.meterState)) reimbursementInputVisible = false
         if (runtime.meterState != MeterState.OCCUPIED) passengerControlsVisible = false
@@ -117,7 +125,7 @@ fun MeterScreen(contentPadding: PaddingValues, runtime: MeterRuntimeSnapshot, co
                         PortraitMeterLayout(
                             runtime, controller, passengerControlsVisible,
                             onTogglePassengerControls = { passengerControlsVisible = !passengerControlsVisible },
-                            onOpenReimbursementInput = { reimbursementInputVisible = true },
+                            onOpenReimbursementInput = openReimbursementInput,
                             onOpenFareSettings = onOpenFareSettings,
                             onOpenDebug = onOpenDebug,
                             onOpenReissue = onOpenReissue,
@@ -128,7 +136,8 @@ fun MeterScreen(contentPadding: PaddingValues, runtime: MeterRuntimeSnapshot, co
                         if (reimbursementInputVisible && canInputReimbursement(runtime.meterState)) {
                             ReimbursementInputOverlay(
                                 fareTotalYen = (runtime.fareYen - runtime.tollChargesYen).coerceAtLeast(0L),
-                                initialAmountYen = runtime.tollChargesYen,
+                                inputText = reimbursementDraft,
+                                onInputTextChange = { reimbursementDraft = it },
                                 isPortrait = true,
                                 onDismiss = { reimbursementInputVisible = false },
                                 onConfirm = { amount ->
@@ -155,7 +164,7 @@ fun MeterScreen(contentPadding: PaddingValues, runtime: MeterRuntimeSnapshot, co
                         LandscapeMeterLayout(
                             runtime, controller, passengerControlsVisible,
                             onTogglePassengerControls = { passengerControlsVisible = !passengerControlsVisible },
-                            onOpenReimbursementInput = { reimbursementInputVisible = true },
+                            onOpenReimbursementInput = openReimbursementInput,
                             onOpenFareSettings = onOpenFareSettings,
                             onOpenDebug = onOpenDebug,
                             onOpenReissue = onOpenReissue,
@@ -166,7 +175,8 @@ fun MeterScreen(contentPadding: PaddingValues, runtime: MeterRuntimeSnapshot, co
                         if (reimbursementInputVisible && canInputReimbursement(runtime.meterState)) {
                             ReimbursementInputOverlay(
                                 fareTotalYen = (runtime.fareYen - runtime.tollChargesYen).coerceAtLeast(0L),
-                                initialAmountYen = runtime.tollChargesYen,
+                                inputText = reimbursementDraft,
+                                onInputTextChange = { reimbursementDraft = it },
                                 isPortrait = false,
                                 onDismiss = { reimbursementInputVisible = false },
                                 onConfirm = { amount ->
@@ -440,19 +450,38 @@ private fun BalancePanel(modifier: Modifier, runtime: MeterRuntimeSnapshot, cont
                             }
                         }
                         if (isPortrait) {
-                            Row(
-                                modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Box(Modifier.weight(1f)) {
-                                    if (passengerControlsVisible) PassengerControls(runtime, controller, Modifier)
-                                    else CurrentLocationDisplay(runtime.currentLocation, Modifier)
+                            if (passengerControlsVisible) {
+                                // Full-width row: sharing a row with the info
+                                // column squeezes the + button to zero width
+                                // on narrow (320dp-class) screens.
+                                Column(
+                                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    PassengerControls(runtime, controller, Modifier.fillMaxWidth())
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.End,
+                                    ) {
+                                        Text("経由地: ${runtime.waypointCount}件", color = MeterWhite, fontSize = 16.sp)
+                                        if (runtime.pickupFeeApplied) Text("迎車料金: 適用済", color = MeterWhite, fontSize = 16.sp)
+                                        if (runtime.tollChargesYen > 0L) Text("立替: ${runtime.tollChargesYen.formatYen()}円", color = MeterWhite, fontSize = 16.sp)
+                                    }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("経由地: ${runtime.waypointCount}件", color = MeterWhite, fontSize = 16.sp)
-                                    if (runtime.pickupFeeApplied) Text("迎車料金: 適用済", color = MeterWhite, fontSize = 16.sp)
-                                    if (runtime.tollChargesYen > 0L) Text("立替: ${runtime.tollChargesYen.formatYen()}円", color = MeterWhite, fontSize = 16.sp)
+                            } else {
+                                Row(
+                                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Box(Modifier.weight(1f)) {
+                                        CurrentLocationDisplay(runtime.currentLocation, Modifier)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("経由地: ${runtime.waypointCount}件", color = MeterWhite, fontSize = 16.sp)
+                                        if (runtime.pickupFeeApplied) Text("迎車料金: 適用済", color = MeterWhite, fontSize = 16.sp)
+                                        if (runtime.tollChargesYen > 0L) Text("立替: ${runtime.tollChargesYen.formatYen()}円", color = MeterWhite, fontSize = 16.sp)
+                                    }
                                 }
                             }
                         } else {
@@ -957,12 +986,12 @@ internal fun parseReimbursementYen(text: String, maxYen: Long = MAX_REIMBURSEMEN
 @Composable
 private fun ReimbursementInputOverlay(
     fareTotalYen: Long,
-    initialAmountYen: Long,
+    inputText: String,
+    onInputTextChange: (String) -> Unit,
     isPortrait: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
-    var inputText by rememberSaveable(initialAmountYen) { mutableStateOf(if (initialAmountYen > 0L) initialAmountYen.toString() else "") }
     val currentAmount = parseReimbursementYen(inputText)
     val keypadRows = listOf(
         listOf("7", "8", "9"),
@@ -1039,8 +1068,8 @@ private fun ReimbursementInputOverlay(
                                     textColor = if (isBackspace) MeterWhite else Color(0xFF1C2023),
                                     size = 26.sp,
                                     onClick = {
-                                        inputText = if (isBackspace) backspaceReimbursementDigit(inputText)
-                                        else appendReimbursementDigits(inputText, key)
+                                        onInputTextChange(if (isBackspace) backspaceReimbursementDigit(inputText)
+                                        else appendReimbursementDigits(inputText, key))
                                     },
                                 )
                             }
@@ -1049,7 +1078,7 @@ private fun ReimbursementInputOverlay(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeterButton("キャンセル", Color(0xFF4D5C64), Modifier.weight(1f).height(56.dp), MeterWhite, size = 18.sp, onClick = onDismiss)
-                    MeterButton("クリア", MeterRed, Modifier.weight(1f).height(56.dp), MeterWhite, size = 20.sp, onClick = { inputText = "" })
+                    MeterButton("クリア", MeterRed, Modifier.weight(1f).height(56.dp), MeterWhite, size = 20.sp, onClick = { onInputTextChange("") })
                     MeterButton("確定", Color(0xFF35C75A), Modifier.weight(1f).height(56.dp), MeterWhite, size = 22.sp, onClick = { onConfirm(currentAmount) })
                 }
             }
@@ -1103,7 +1132,7 @@ private fun ReimbursementInputOverlay(
                     Spacer(Modifier.weight(1f))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MeterButton("キャンセル", Color(0xFF4D5C64), Modifier.weight(1f).height(64.dp), MeterWhite, size = 22.sp, onClick = onDismiss)
-                        MeterButton("クリア", MeterRed, Modifier.weight(1f).height(64.dp), MeterWhite, size = 24.sp, onClick = { inputText = "" })
+                        MeterButton("クリア", MeterRed, Modifier.weight(1f).height(64.dp), MeterWhite, size = 24.sp, onClick = { onInputTextChange("") })
                         MeterButton("確定", Color(0xFF35C75A), Modifier.weight(1f).height(64.dp), MeterWhite, size = 26.sp, onClick = { onConfirm(currentAmount) })
                     }
                 }
@@ -1125,8 +1154,8 @@ private fun ReimbursementInputOverlay(
                                     textColor = if (isBackspace) MeterWhite else Color(0xFF1C2023),
                                     size = 30.sp,
                                     onClick = {
-                                        inputText = if (isBackspace) backspaceReimbursementDigit(inputText)
-                                        else appendReimbursementDigits(inputText, key)
+                                        onInputTextChange(if (isBackspace) backspaceReimbursementDigit(inputText)
+                                        else appendReimbursementDigits(inputText, key))
                                     },
                                 )
                             }

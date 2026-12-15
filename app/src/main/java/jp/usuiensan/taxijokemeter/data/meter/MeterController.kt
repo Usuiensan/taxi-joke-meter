@@ -2,6 +2,7 @@ package jp.usuiensan.taxijokemeter.data.meter
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import jp.usuiensan.taxijokemeter.data.duty.DutyDatabase
 import jp.usuiensan.taxijokemeter.data.duty.DutyRecordRepository
 import jp.usuiensan.taxijokemeter.data.duty.TripPlaceEntity
@@ -65,6 +66,7 @@ class MeterController internal constructor(
     private val roadModeController = RoadModeController()
     private var sessionId: String? = null
     private var trip: Trip? = null
+    private val savedArtifactsByTripId = mutableMapOf<String, List<Uri>>()
     private var fareRule = FareRuleStore(context).load()
 
     fun ensureMeasurementRunning() {
@@ -238,7 +240,12 @@ class MeterController internal constructor(
     }
 
     fun setReimbursement(amountYen: Long) {
-        if (!canInputReimbursement(MeterRuntimeStore.snapshot.value.meterState)) return
+        val stateAtInput = MeterRuntimeStore.snapshot.value.meterState
+        if (!canInputReimbursement(stateAtInput)) return
+        // Capture the trip now: by the time the queued write runs, TOTAL ->
+        // EMPTY may have cleared trip/currentTripId and the edit would be
+        // silently dropped.
+        val tripIdAtInput = activeTripId()
         val sanitized = sanitizeReimbursementYen(amountYen)
         var updatedTotalFareYen = 0L
         var updatedAdditionalChargeYen = 0L
@@ -252,12 +259,17 @@ class MeterController internal constructor(
             )
         }
         enqueue {
-            val tripId = activeTripId() ?: return@enqueue
+            val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
             try {
                 val records = DutyRecordRepository(db)
                 records.setCharge(tripId, REIMBURSEMENT_CHARGE_TYPE, sanitized, Instant.now(), REIMBURSEMENT_CHARGE_LABEL)
                 records.updateTripTotals(tripId, updatedTotalFareYen, updatedAdditionalChargeYen)
+                if (stateAtInput == MeterState.TOTAL) {
+                    // The receipt/report PNGs saved at TOTAL still show the old
+                    // amount; replace them so the gallery matches the DB.
+                    runCatching { regenerateTripArtifacts(db, tripId) }
+                }
             } finally { db.close() }
         }
     }
@@ -335,17 +347,28 @@ class MeterController internal constructor(
             val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
             records.finishTrip(completed, status, revenueIncluded)
             if (status == TripStatus.COMPLETED) runCatching {
-                val artifacts = ReceiptArtifactStore(context)
-                val receipt = ReceiptRepository(db).findById(completed.id) ?: return@runCatching
-                val stamp = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Tokyo"))
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))
-                artifacts.saveReceiptPng(receipt, "receipt_${stamp}.png")
-                val samples = DrivingSampleRepository(db).findByDutySessionId(receipt.dutySessionId)
-                val events = samples.minOfOrNull { it.timestamp.toEpochMilli() }?.let { start -> samples.maxOfOrNull { it.timestamp.toEpochMilli() }?.let { end -> SafetyEventRepository(db).getEventsBetween(start, end + 1_000) } } ?: emptyList()
-                artifacts.saveSafetyReportPngs(jp.usuiensan.taxijokemeter.domain.report.SafetyReportData.from(java.time.Instant.now(), samples, events, ReceiptRepository(db).findForSession(receipt.dutySessionId)))
+                savedArtifactsByTripId[completed.id] = saveTripArtifacts(db, completed.id)
             }
         } finally { db.close() }
         trip = null
+    }
+
+    private suspend fun saveTripArtifacts(db: DutyDatabase, tripId: String): List<Uri> {
+        val artifacts = ReceiptArtifactStore(context)
+        val receipt = ReceiptRepository(db).findById(tripId) ?: return emptyList()
+        val stamp = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Tokyo"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))
+        val uris = mutableListOf(artifacts.saveReceiptPng(receipt, "receipt_${stamp}.png"))
+        val samples = DrivingSampleRepository(db).findByDutySessionId(receipt.dutySessionId)
+        val events = samples.minOfOrNull { it.timestamp.toEpochMilli() }?.let { start -> samples.maxOfOrNull { it.timestamp.toEpochMilli() }?.let { end -> SafetyEventRepository(db).getEventsBetween(start, end + 1_000) } } ?: emptyList()
+        uris += artifacts.saveSafetyReportPngs(jp.usuiensan.taxijokemeter.domain.report.SafetyReportData.from(java.time.Instant.now(), samples, events, ReceiptRepository(db).findForSession(receipt.dutySessionId)))
+        return uris
+    }
+
+    private suspend fun regenerateTripArtifacts(db: DutyDatabase, tripId: String) {
+        val previous = savedArtifactsByTripId[tripId].orEmpty()
+        savedArtifactsByTripId[tripId] = saveTripArtifacts(db, tripId)
+        previous.forEach { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
     }
 
     private fun enqueue(operation: suspend () -> Unit) { scope.launch { operationMutex.withLock { operation() } } }

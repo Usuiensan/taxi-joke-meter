@@ -393,46 +393,51 @@ private fun BalancePanel(modifier: Modifier, runtime: MeterRuntimeSnapshot, cont
                     ) {
                         val fare = formatFareAmount(runtime.fareYen)
                         val sizing = fareDisplaySizing(MeterState.OCCUPIED, maxHeight.value, fare.number)
-                        Text(
-                            "運賃",
-                            color = MeterWhite,
-                            fontSize = 20.sp,
-                            modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 8.dp),
-                        )
-                        Row(
-                            modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(end = 8.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.End,
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
                         ) {
-                            AutoSizeMeterText(
-                                fare.number,
-                                modifier = Modifier.weight(1f),
-                                color = MeterWhite,
-                                style = TextStyle(
-                                    fontFamily = MeterFontFamily,
-                                    fontSize = sizing.numberSp.sp,
-                                    lineHeight = sizing.numberSp.sp * 1.08f,
-                                    fontWeight = FontWeight.Light,
-                                    fontFeatureSettings = "tnum",
-                                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                                ),
-                                textAlign = TextAlign.End,
-                                minFontSize = if (isPortrait) 36.sp else 48.sp,
-                            )
                             Text(
-                                fare.unit,
+                                "運賃",
                                 color = MeterWhite,
-                                style = TextStyle(
-                                    fontFamily = MeterFontFamily,
-                                    fontSize = sizing.unitSp.sp,
-                                    lineHeight = sizing.unitSp.sp * 1.08f,
-                                    fontFeatureSettings = "tnum",
-                                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                                ),
+                                fontSize = 20.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Clip,
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                AutoSizeMeterText(
+                                    fare.number,
+                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                    color = MeterWhite,
+                                    style = TextStyle(
+                                        fontFamily = MeterFontFamily,
+                                        fontSize = sizing.numberSp.sp,
+                                        lineHeight = sizing.numberSp.sp * 1.08f,
+                                        fontWeight = FontWeight.Light,
+                                        fontFeatureSettings = "tnum",
+                                        platformStyle = PlatformTextStyle(includeFontPadding = true),
+                                    ),
+                                    textAlign = TextAlign.End,
+                                    minFontSize = if (isPortrait) 36.sp else 48.sp,
+                                )
+                                Text(
+                                    fare.unit,
+                                    color = MeterWhite,
+                                    style = TextStyle(
+                                        fontFamily = MeterFontFamily,
+                                        fontSize = sizing.unitSp.sp,
+                                        lineHeight = sizing.unitSp.sp * 1.08f,
+                                        fontFeatureSettings = "tnum",
+                                        platformStyle = PlatformTextStyle(includeFontPadding = true),
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
+                                )
+                            }
                         }
                         if (isPortrait) {
                             Row(
@@ -485,29 +490,39 @@ private fun PaymentSummaryPanel(runtime: MeterRuntimeSnapshot, onOpenReimburseme
                 ),
             ),
         ) {
-            Text("合計", color = MeterWhite, fontSize = 20.sp, modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 10.dp))
             val fare = formatFareAmount(runtime.fareYen)
             val sizing = fareDisplaySizing(runtime.meterState, maxHeight.value, fare.number)
-            Row(
-                modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(end = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.End,
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
-                AutoSizeMeterText(
-                    fare.number,
-                    modifier = Modifier.weight(1f),
-                    color = MeterWhite,
-                    style = TextStyle(fontFamily = MeterFontFamily, fontSize = sizing.numberSp.sp, lineHeight = sizing.numberSp.sp * 1.08f, fontWeight = FontWeight.Light, fontFeatureSettings = "tnum", platformStyle = PlatformTextStyle(includeFontPadding = true)),
-                    textAlign = TextAlign.End,
-                    minFontSize = if (isPortrait) 36.sp else 48.sp,
-                )
                 Text(
-                    fare.unit,
+                    "合計",
                     color = MeterWhite,
-                    style = TextStyle(fontFamily = MeterFontFamily, fontSize = sizing.unitSp.sp, lineHeight = sizing.unitSp.sp * 1.08f, fontFeatureSettings = "tnum", platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                    fontSize = 20.sp,
                     maxLines = 1,
                     softWrap = false,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    AutoSizeMeterText(
+                        fare.number,
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        color = MeterWhite,
+                        style = TextStyle(fontFamily = MeterFontFamily, fontSize = sizing.numberSp.sp, lineHeight = sizing.numberSp.sp * 1.08f, fontWeight = FontWeight.Light, fontFeatureSettings = "tnum", platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                        textAlign = TextAlign.End,
+                        minFontSize = if (isPortrait) 36.sp else 48.sp,
+                    )
+                    Text(
+                        fare.unit,
+                        color = MeterWhite,
+                        style = TextStyle(fontFamily = MeterFontFamily, fontSize = sizing.unitSp.sp, lineHeight = sizing.unitSp.sp * 1.08f, fontFeatureSettings = "tnum", platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         val fareTotalYen = (runtime.fareYen - runtime.tollChargesYen).coerceAtLeast(0L)
@@ -560,8 +575,8 @@ private fun AutoSizeMeterText(
         overflow = TextOverflow.Clip,
         textAlign = textAlign,
         onTextLayout = { layoutResult ->
-            if (layoutResult.hasVisualOverflow && fontSize > minFontSize) {
-                fontSize = (fontSize.value - 1f).coerceAtLeast(minFontSize.value).sp
+            if ((layoutResult.hasVisualOverflow || layoutResult.didOverflowWidth) && fontSize > minFontSize) {
+                fontSize = (fontSize.value - 2f).coerceAtLeast(minFontSize.value).sp
             }
         },
     )
@@ -769,10 +784,10 @@ private fun PassengerControls(runtime: MeterRuntimeSnapshot, controller: MeterCo
 @Composable
 private fun CurrentLocationDisplay(location: jp.usuiensan.taxijokemeter.data.meter.CurrentLocationDisplayState, modifier: Modifier) {
     Column(modifier) {
-        location.roadName?.let { Text(it, color = MeterWhite, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        location.roadName?.let { Text(it, color = MeterWhite, fontSize = 26.sp) }
         val displayAddress = addressDisplay(location.areaText, location.facilityName)
-        displayAddress?.let { Text(it, color = MeterWhite, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        location.facilityName?.takeIf { it != displayAddress && it != location.roadName }?.let { Text(it, color = MeterWhite, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        displayAddress?.let { Text(it, color = MeterWhite, fontSize = 24.sp) }
+        location.facilityName?.takeIf { it != displayAddress && it != location.roadName }?.let { Text(it, color = MeterWhite, fontSize = 22.sp) }
         if (location.roadName == null && displayAddress == null && location.facilityName == null) Text(
             when (location.status) {
                 CurrentLocationStatus.GPS_LOADING -> "位置情報を取得中…"

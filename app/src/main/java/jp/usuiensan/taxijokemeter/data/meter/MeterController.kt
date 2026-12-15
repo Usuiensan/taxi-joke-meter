@@ -240,16 +240,25 @@ class MeterController internal constructor(
     fun setReimbursement(amountYen: Long) {
         if (!canInputReimbursement(MeterRuntimeStore.snapshot.value.meterState)) return
         val sanitized = sanitizeReimbursementYen(amountYen)
+        var updatedTotalFareYen = 0L
+        var updatedAdditionalChargeYen = 0L
         MeterRuntimeStore.update {
+            val total = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen, sanitized)
+            updatedTotalFareYen = total
+            updatedAdditionalChargeYen = it.fareChargesYen + sanitized
             it.copy(
                 tollChargesYen = sanitized,
-                fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen, sanitized),
+                fareYen = total,
             )
         }
         enqueue {
             val tripId = activeTripId() ?: return@enqueue
             val db = database()
-            try { DutyRecordRepository(db).setCharge(tripId, REIMBURSEMENT_CHARGE_TYPE, sanitized, Instant.now(), REIMBURSEMENT_CHARGE_LABEL) } finally { db.close() }
+            try {
+                val records = DutyRecordRepository(db)
+                records.setCharge(tripId, REIMBURSEMENT_CHARGE_TYPE, sanitized, Instant.now(), REIMBURSEMENT_CHARGE_LABEL)
+                records.updateTripTotals(tripId, updatedTotalFareYen, updatedAdditionalChargeYen)
+            } finally { db.close() }
         }
     }
 
@@ -408,5 +417,5 @@ internal fun meterAudioCueForTransition(before: MeterState, after: MeterState) =
 internal fun shouldProcessPayment(state: MeterState) = state == MeterState.OCCUPIED
 internal fun shouldFinalizePayment(state: MeterState) = state == MeterState.PAYMENT
 internal const val MAX_REIMBURSEMENT_YEN = 999_999L
-internal fun canInputReimbursement(state: MeterState) = state == MeterState.PAYMENT
+internal fun canInputReimbursement(state: MeterState) = state in setOf(MeterState.OCCUPIED, MeterState.PAYMENT, MeterState.TOTAL)
 internal fun sanitizeReimbursementYen(amountYen: Long) = amountYen.coerceIn(0L, MAX_REIMBURSEMENT_YEN)

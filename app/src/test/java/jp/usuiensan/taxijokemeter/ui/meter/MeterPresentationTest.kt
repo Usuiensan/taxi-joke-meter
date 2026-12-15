@@ -50,7 +50,7 @@ class MeterPresentationTest {
 
     @Test
     fun occupiedShowsPrimaryOperationSoftKeysAndChargeRail() {
-        assertEquals(listOf("人員", "経由地", "迎車", "割増", "割引"), softKeyLabels(MeterState.OCCUPIED))
+        assertEquals(listOf("人員", "経由地", "迎車", "割増", "割引", "立替"), softKeyLabels(MeterState.OCCUPIED))
         assertTrue(showsChargeProgressRail(MeterState.OCCUPIED))
     }
 
@@ -60,7 +60,7 @@ class MeterPresentationTest {
     }
 
     @Test fun totalShowsPaymentSoftKeysAndSummaryTitle() {
-        assertEquals(listOf("レシート", "レポート"), softKeyLabels(MeterState.TOTAL))
+        assertEquals(listOf("レシート", "レポート", "立替"), softKeyLabels(MeterState.TOTAL))
         assertEquals("支払", paymentSummaryTitle(MeterState.PAYMENT))
         assertEquals("合計", paymentSummaryTitle(MeterState.TOTAL))
         assertEquals(listOf("運賃料金計" to "2,700円", "通行料他" to "0円"), paymentSummaryRows(2_700))
@@ -106,6 +106,16 @@ class MeterPresentationTest {
         assertEquals(MeterAction.RELEASE, softKeyAction(MeterState.DEADHEAD, "解除"))
     }
 
+    @Test fun currentLocationIsShownOnEmptyOccupiedDeadheadAndRest() {
+        assertTrue(showsCurrentLocation(MeterState.EMPTY))
+        assertTrue(showsCurrentLocation(MeterState.OCCUPIED))
+        assertTrue(showsCurrentLocation(MeterState.DEADHEAD))
+        assertTrue(showsCurrentLocation(MeterState.REST))
+        assertFalse(showsCurrentLocation(MeterState.PAYMENT))
+        assertFalse(showsCurrentLocation(MeterState.TOTAL))
+        assertFalse(showsCurrentLocation(MeterState.PICKUP))
+    }
+
     @Test fun dateTimeIsShownOnlyOnEmptyAndDeadheadSurfaces() {
         assertTrue(showsDateTime(MeterState.EMPTY, true))
         assertTrue(showsDateTime(MeterState.EMPTY, false))
@@ -117,9 +127,9 @@ class MeterPresentationTest {
 
     @Test fun everyMeterStateUsesFiveSoftKeySlots() {
         assertEquals(listOf("休憩", "迎車", "予約", "回送", null, "レポート", "再発行", "運賃制", "デバッグ", null), softKeySlots(MeterState.EMPTY))
-        assertEquals(listOf("人員", "経由地", "迎車", "割増", "割引"), softKeySlots(MeterState.OCCUPIED))
+        assertEquals(listOf("人員", "経由地", "迎車", "割増", "割引", "立替"), softKeySlots(MeterState.OCCUPIED))
         assertEquals(listOf("迎車", "立替", null, null, null), softKeySlots(MeterState.PAYMENT))
-        assertEquals(listOf("レシート", "レポート", null, null, null), softKeySlots(MeterState.TOTAL))
+        assertEquals(listOf("レシート", "レポート", "立替", null, null), softKeySlots(MeterState.TOTAL))
         assertEquals(listOf(null, null, null, null, "解除"), softKeySlots(MeterState.DEADHEAD))
     }
 

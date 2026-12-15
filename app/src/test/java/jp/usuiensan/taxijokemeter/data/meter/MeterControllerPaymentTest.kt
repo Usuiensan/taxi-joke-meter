@@ -25,11 +25,11 @@ class MeterControllerPaymentTest {
     }
 
     @Test
-    fun reimbursementCanOnlyBeEnteredInPaymentMode() {
+    fun reimbursementCanBeEnteredInOccupiedPaymentAndTotalModes() {
+        assertTrue(canInputReimbursement(MeterState.OCCUPIED))
         assertTrue(canInputReimbursement(MeterState.PAYMENT))
+        assertTrue(canInputReimbursement(MeterState.TOTAL))
         assertFalse(canInputReimbursement(MeterState.EMPTY))
-        assertFalse(canInputReimbursement(MeterState.OCCUPIED))
-        assertFalse(canInputReimbursement(MeterState.TOTAL))
         assertFalse(canInputReimbursement(MeterState.PICKUP))
         assertFalse(canInputReimbursement(MeterState.REST))
         assertFalse(canInputReimbursement(MeterState.DEADHEAD))

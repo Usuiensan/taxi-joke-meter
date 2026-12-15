@@ -51,6 +51,8 @@ interface DutyDao {
     suspend fun updateTripMeasurement(id: String, actualDistanceMeters: Long, chargeableDistanceMeters: Long, lowSpeedSeconds: Long, meteredFareYen: Long, totalFareYen: Long)
     @Query("UPDATE trips SET fareAdjustmentType = :type, fareAdjustmentPercent = :percent WHERE id = :id")
     suspend fun updateTripAdjustment(id: String, type: String, percent: Int)
+    @Query("UPDATE trips SET totalFareYen = :totalFareYen, additionalChargeYen = :additionalChargeYen WHERE id = :id")
+    suspend fun updateTripTotals(id: String, totalFareYen: Long, additionalChargeYen: Long)
     @Query("UPDATE trips SET dropoffAt = :dropoffAt, status = :status, revenueIncluded = :revenueIncluded WHERE id = :id")
     suspend fun finalizeTrip(id: String, dropoffAt: Instant?, status: String, revenueIncluded: Boolean)
 }

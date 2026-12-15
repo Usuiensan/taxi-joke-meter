@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import jp.usuiensan.taxijokemeter.data.meter.MAX_REIMBURSEMENT_YEN
 import jp.usuiensan.taxijokemeter.data.meter.MeterController
+import jp.usuiensan.taxijokemeter.data.meter.canInputReimbursement
 import jp.usuiensan.taxijokemeter.data.meter.MeterRuntimeSnapshot
 import jp.usuiensan.taxijokemeter.data.meter.CurrentLocationStatus
 import jp.usuiensan.taxijokemeter.data.meter.ChargeProgressMode
@@ -125,11 +126,11 @@ private fun LandscapeMeterLayout(runtime: MeterRuntimeSnapshot, controller: Mete
 private fun MeterReferenceLayout(runtime: MeterRuntimeSnapshot, controller: MeterController, onOpenFareSettings: () -> Unit, onOpenDebug: () -> Unit, onOpenReissue: () -> Unit, onShareReceipt: () -> Unit, onShareSafetyReport: () -> Unit, onOpenReport: () -> Unit) {
     var reimbursementInputVisible by remember { mutableStateOf(false) }
     LaunchedEffect(runtime.meterState) {
-        if (runtime.meterState != MeterState.PAYMENT) reimbursementInputVisible = false
+        if (!canInputReimbursement(runtime.meterState)) reimbursementInputVisible = false
     }
     Box(modifier = Modifier.fillMaxSize()) {
         MeterReferenceContent(runtime, controller, onOpenFareSettings, onOpenDebug, onOpenReissue, onShareReceipt, onShareSafetyReport, onOpenReport, onOpenReimbursementInput = { reimbursementInputVisible = true })
-        if (reimbursementInputVisible && runtime.meterState == MeterState.PAYMENT) {
+        if (reimbursementInputVisible && canInputReimbursement(runtime.meterState)) {
             ReimbursementInputOverlay(
                 fareTotalYen = (runtime.fareYen - runtime.tollChargesYen).coerceAtLeast(0L),
                 initialAmountYen = runtime.tollChargesYen,
@@ -202,12 +203,20 @@ private fun BalancePanel(modifier: Modifier, runtime: MeterRuntimeSnapshot, cont
         contentAlignment = Alignment.TopStart,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (runtime.meterState == MeterState.DEADHEAD) {
+            if (runtime.meterState == MeterState.EMPTY) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
+                    CurrentLocationDisplay(runtime.currentLocation, Modifier.align(Alignment.TopStart).padding(8.dp))
+                }
+            } else if (runtime.meterState == MeterState.DEADHEAD) {
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    CurrentLocationDisplay(runtime.currentLocation, Modifier.align(Alignment.TopStart).padding(8.dp))
                     Text("回送中", color = MeterWhite, fontSize = 36.sp, modifier = Modifier.align(Alignment.Center))
                 }
             } else if (runtime.meterState == MeterState.REST) {
-                RestDurationPanel(runtime.restStartedAt)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    CurrentLocationDisplay(runtime.currentLocation, Modifier.align(Alignment.TopStart).padding(8.dp))
+                    RestDurationPanel(runtime.restStartedAt)
+                }
             } else if (runtime.meterState == MeterState.PAYMENT || runtime.meterState == MeterState.TOTAL) {
                 PaymentSummaryPanel(runtime, onOpenReimbursementInput)
             } else if (runtime.meterState == MeterState.OCCUPIED) {
@@ -276,6 +285,7 @@ private fun BalancePanel(modifier: Modifier, runtime: MeterRuntimeSnapshot, cont
                         ) {
                             Text("経由地: ${runtime.waypointCount}件", color = MeterWhite, fontSize = 22.sp)
                             if (runtime.pickupFeeApplied) Text("迎車料金: 適用済", color = MeterWhite, fontSize = 22.sp)
+                            if (runtime.tollChargesYen > 0L) Text("立替: ${runtime.tollChargesYen.formatYen()}円", color = MeterWhite, fontSize = 22.sp)
                         }
                         runtime.safetyWarning?.takeIf { showsSafetyWarning(runtime.meterState) }?.let { SafetyWarningOverlay(it, Modifier.align(Alignment.TopCenter)) }
                     }
@@ -329,7 +339,7 @@ private fun PaymentSummaryPanel(runtime: MeterRuntimeSnapshot, onOpenReimburseme
             PaymentDetailRow(
                 label,
                 value,
-                onClick = if (runtime.meterState == MeterState.PAYMENT && label == "通行料他") onOpenReimbursementInput else null,
+                onClick = if (canInputReimbursement(runtime.meterState) && label == "通行料他") onOpenReimbursementInput else null,
             )
         }
     }
@@ -433,6 +443,9 @@ private fun LocationRecoveryPanel(state: LocationAccessState, requestPermission:
         MeterButton(label, Color(0xFF2C9ED9), Modifier.fillMaxWidth().height(64.dp), size = 28.sp, onClick = action)
     }
 }
+
+internal fun showsCurrentLocation(state: MeterState) =
+    state in setOf(MeterState.EMPTY, MeterState.OCCUPIED, MeterState.DEADHEAD, MeterState.REST)
 
 internal fun showsDateTime(state: MeterState, beforeDeparture: Boolean) =
     beforeDeparture || state == MeterState.EMPTY || state == MeterState.DEADHEAD
@@ -634,7 +647,7 @@ private fun BottomControls(runtime: MeterRuntimeSnapshot, controller: MeterContr
                             when {
                                 runtime.meterState == MeterState.EMPTY && label == "予約" -> reservationLabel(runtime.pendingReservation)
                                 runtime.meterState in setOf(MeterState.OCCUPIED, MeterState.PAYMENT) && label == "迎車" -> pickupFeeLabel(runtime.pickupFeeApplied)
-                                runtime.meterState == MeterState.PAYMENT && label == "立替" -> reimbursementLabel(runtime.tollChargesYen)
+                                canInputReimbursement(runtime.meterState) && label == "立替" -> reimbursementLabel(runtime.tollChargesYen)
                                 adjustmentOn -> "$label ✓"
                                 else -> label
                             },
@@ -653,7 +666,7 @@ private fun BottomControls(runtime: MeterRuntimeSnapshot, controller: MeterContr
                                 runtime.meterState == MeterState.OCCUPIED && label == "人員" -> onTogglePassengerControls
                                 runtime.meterState == MeterState.OCCUPIED && label == "経由地" -> ({ controller.addWaypoint() })
                                 runtime.meterState in setOf(MeterState.OCCUPIED, MeterState.PAYMENT) && label == "迎車" -> ({ controller.togglePickupFee() })
-                                runtime.meterState == MeterState.PAYMENT && label == "立替" -> onOpenReimbursementInput
+                                canInputReimbursement(runtime.meterState) && label == "立替" -> onOpenReimbursementInput
                                 runtime.meterState == MeterState.OCCUPIED && label == "割増" -> ({ controller.toggleFareAdjustment(FareAdjustmentType.SURCHARGE) })
                                 runtime.meterState == MeterState.OCCUPIED && label == "割引" -> ({ controller.toggleFareAdjustment(FareAdjustmentType.DISCOUNT) })
                                 runtime.meterState == MeterState.REST && label == "解除" -> ({ controller.dispatch(MeterAction.REST_RELEASE) })
@@ -803,9 +816,9 @@ private fun ReimbursementInputOverlay(
 internal fun softKeySlots(state: MeterState, emptyMenu: Boolean = false): List<String?> = when {
     state == MeterState.EMPTY -> emptyMenuRows().flatten()
     else -> when (state) {
-    MeterState.OCCUPIED -> listOf("人員", "経由地", "迎車", "割増", "割引")
+    MeterState.OCCUPIED -> listOf("人員", "経由地", "迎車", "割増", "割引", "立替")
     MeterState.PAYMENT -> listOf("迎車", "立替", null, null, null)
-    MeterState.TOTAL -> listOf("レシート", "レポート", null, null, null)
+    MeterState.TOTAL -> listOf("レシート", "レポート", "立替", null, null)
     MeterState.DEADHEAD -> listOf(null, null, null, null, "解除")
     MeterState.REST -> listOf(null, null, null, null, "解除")
     MeterState.PICKUP -> listOf(null, null, null, null, null)

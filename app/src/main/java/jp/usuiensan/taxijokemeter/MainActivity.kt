@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import jp.usuiensan.taxijokemeter.ui.shell.AppShell
+import jp.usuiensan.taxijokemeter.ui.update.SelfUpdateChecker
 import jp.usuiensan.taxijokemeter.ui.theme.TaxiJokeMeterTheme
 import android.view.WindowManager
 import com.google.android.libraries.places.api.Places
@@ -15,6 +16,6 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.GOOGLE_MAPS_API_KEY.isNotBlank() && !Places.isInitialized()) {
             Places.initializeWithNewPlacesApiEnabled(this, BuildConfig.GOOGLE_MAPS_API_KEY)
         }
-        setContent { TaxiJokeMeterTheme { AppShell() } }
+        setContent { TaxiJokeMeterTheme { AppShell(); SelfUpdateChecker() } }
     }
 }

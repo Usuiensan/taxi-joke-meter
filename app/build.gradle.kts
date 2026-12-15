@@ -7,7 +7,7 @@ plugins {
 android { namespace = "jp.usuiensan.taxijokemeter"; compileSdk = 37
     buildFeatures { compose = true; buildConfig = true }
     defaultConfig {
-        applicationId = "jp.usuiensan.taxijokemeter"; minSdk = 26; targetSdk = 37; versionCode = 1; versionName = "0.1"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        applicationId = "jp.usuiensan.taxijokemeter"; minSdk = 26; targetSdk = 37; versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1; versionName = providers.gradleProperty("versionName").orElse("0.1").get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val googleMapsApiKey = providers.gradleProperty("googleMapsApiKey").orElse(providers.gradleProperty("googleApiKey")).orElse("").get()
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$googleMapsApiKey\"")
         val orsApiKey = providers.gradleProperty("orsApiKey").orElse("").get()

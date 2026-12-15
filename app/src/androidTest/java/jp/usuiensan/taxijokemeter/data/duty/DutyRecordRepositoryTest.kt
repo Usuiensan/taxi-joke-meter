@@ -131,6 +131,25 @@ class DutyRecordRepositoryTest {
         assertTrue(database.dutyDao().findTripCharges(trip.id).isEmpty())
     }
 
+    @Test fun setChargeReplacesAndClearsReimbursementForTrip() = runBlocking {
+        val trip = createTrip()
+
+        repository.setCharge(trip.id, "REIMBURSEMENT", 1_320, trip.pickupAt, "立替")
+        val inserted = database.dutyDao().findTripCharges(trip.id)
+        assertEquals(1, inserted.size)
+        assertEquals("REIMBURSEMENT", inserted.single().type)
+        assertEquals(1_320L, inserted.single().amountYen)
+        assertEquals("立替", inserted.single().label)
+
+        repository.setCharge(trip.id, "REIMBURSEMENT", 500, trip.pickupAt.plusSeconds(10), "立替")
+        val updated = database.dutyDao().findTripCharges(trip.id)
+        assertEquals(1, updated.size)
+        assertEquals(500L, updated.single().amountYen)
+
+        repository.setCharge(trip.id, "REIMBURSEMENT", 0, trip.pickupAt.plusSeconds(20), "立替")
+        assertTrue(database.dutyDao().findTripCharges(trip.id).isEmpty())
+    }
+
     @Test fun waypointsUseOneBasedSequences() = runBlocking {
         val trip = createTrip()
         val place = place(trip.pickupAt)

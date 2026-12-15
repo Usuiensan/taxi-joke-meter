@@ -33,6 +33,7 @@ data class MeterRuntimeSnapshot(
     val fareYen: Long = 0,
     val meteredFareYen: Long = 0,
     val fareChargesYen: Long = 0,
+    val tollChargesYen: Long = 0,
     val fareAdjustmentType: FareAdjustmentType = FareAdjustmentType.NONE,
     val fareAdjustmentPercent: Int = 0,
     val chargeableDistanceMeters: Long = 0,
@@ -93,7 +94,7 @@ object MeterRuntimeStore {
     val snapshot: StateFlow<MeterRuntimeSnapshot> = _snapshot.asStateFlow()
     private val warningScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     fun update(transform: (MeterRuntimeSnapshot) -> MeterRuntimeSnapshot) { _snapshot.update(transform) }
-    fun resetMeter() { update { it.copy(fareYen = 0, meteredFareYen = 0, fareChargesYen = 0, fareAdjustmentType = FareAdjustmentType.NONE, fareAdjustmentPercent = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, chargeProgress = null, pendingReservation = false, passengerCount = 1, waypointCount = 0, pickupFeeApplied = false, restIntervalId = null, restStartedAt = null, restDistanceMeters = 0) } }
+    fun resetMeter() { update { it.copy(fareYen = 0, meteredFareYen = 0, fareChargesYen = 0, tollChargesYen = 0, fareAdjustmentType = FareAdjustmentType.NONE, fareAdjustmentPercent = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, chargeProgress = null, pendingReservation = false, passengerCount = 1, waypointCount = 0, pickupFeeApplied = false, restIntervalId = null, restStartedAt = null, restDistanceMeters = 0) } }
 
     fun showSafetyWarning(text: String, nowElapsedRealtimeMillis: Long) {
         val warning = SafetyWarning(UUID.randomUUID().toString(), snapshot.value.meterState, nowElapsedRealtimeMillis, nowElapsedRealtimeMillis + 3_000L, text)

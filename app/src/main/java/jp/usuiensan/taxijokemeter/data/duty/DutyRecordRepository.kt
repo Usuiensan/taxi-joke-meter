@@ -83,6 +83,14 @@ class DutyRecordRepository(private val database: DutyDatabase) {
         }
     }
 
+    suspend fun setCharge(tripId: String, type: String, amountYen: Long, appliedAt: Instant, label: String? = null) = database.withTransaction {
+        val dao = database.dutyDao()
+        dao.deleteTripChargesByType(tripId, type)
+        if (amountYen > 0L) {
+            dao.insertTripCharge(TripChargeEntity(UUID.randomUUID().toString(), tripId, type, amountYen, appliedAt, label))
+        }
+    }
+
     suspend fun addWaypoint(tripId: String, place: RecordedPlace?) = database.withTransaction {
         if (place != null) {
             val dao = database.dutyDao()

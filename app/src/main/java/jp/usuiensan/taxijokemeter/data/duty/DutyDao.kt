@@ -33,6 +33,8 @@ interface DutyDao {
     suspend fun findTripPlaces(tripId: String): List<TripPlaceEntity>
     @Query("SELECT * FROM trip_charges WHERE tripId = :tripId ORDER BY appliedAt")
     suspend fun findTripCharges(tripId: String): List<TripChargeEntity>
+    @Query("DELETE FROM trip_charges WHERE tripId = :tripId AND type = :type")
+    suspend fun deleteTripChargesByType(tripId: String, type: String)
     @Query("SELECT * FROM rest_intervals WHERE id = :id")
     suspend fun findRestInterval(id: String): RestIntervalEntity?
     @Query("SELECT * FROM rest_intervals WHERE sessionId = :sessionId AND endedAt IS NULL ORDER BY startedAt DESC LIMIT 1")

@@ -31,5 +31,6 @@ class FareAdjustmentTest {
 
     @Test fun chargesAreExcludedFromAdjustment() {
         assertEquals(1_200L, totalFareYen(1_000, FareAdjustmentType.SURCHARGE, 10, 100))
+        assertEquals(2_520L, totalFareYen(1_000, FareAdjustmentType.SURCHARGE, 10, 100, 1_320))
     }
 }

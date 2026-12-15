@@ -56,7 +56,7 @@ class MeterPresentationTest {
 
     @Test
     fun paymentShowsPaymentSoftKeys() {
-        assertEquals(listOf("迎車"), softKeyLabels(MeterState.PAYMENT))
+        assertEquals(listOf("迎車", "立替"), softKeyLabels(MeterState.PAYMENT))
     }
 
     @Test fun totalShowsPaymentSoftKeysAndSummaryTitle() {
@@ -64,6 +64,7 @@ class MeterPresentationTest {
         assertEquals("支払", paymentSummaryTitle(MeterState.PAYMENT))
         assertEquals("合計", paymentSummaryTitle(MeterState.TOTAL))
         assertEquals(listOf("運賃料金計" to "2,700円", "通行料他" to "0円"), paymentSummaryRows(2_700))
+        assertEquals(listOf("運賃料金計" to "2,700円", "通行料他" to "1,320円"), paymentSummaryRows(2_700, 1_320))
     }
 
     @Test fun stateLabelsMatchMeterStates() {
@@ -117,7 +118,7 @@ class MeterPresentationTest {
     @Test fun everyMeterStateUsesFiveSoftKeySlots() {
         assertEquals(listOf("休憩", "迎車", "予約", "回送", null, "レポート", "再発行", "運賃制", "デバッグ", null), softKeySlots(MeterState.EMPTY))
         assertEquals(listOf("人員", "経由地", "迎車", "割増", "割引"), softKeySlots(MeterState.OCCUPIED))
-        assertEquals(listOf("迎車", null, null, null, null), softKeySlots(MeterState.PAYMENT))
+        assertEquals(listOf("迎車", "立替", null, null, null), softKeySlots(MeterState.PAYMENT))
         assertEquals(listOf("レシート", "レポート", null, null, null), softKeySlots(MeterState.TOTAL))
         assertEquals(listOf(null, null, null, null, "解除"), softKeySlots(MeterState.DEADHEAD))
     }
@@ -135,6 +136,20 @@ class MeterPresentationTest {
     @Test fun pickupFeeLabelReflectsRuntimeApplication() {
         assertEquals("迎車", pickupFeeLabel(false))
         assertEquals("迎車 ✓", pickupFeeLabel(true))
+    }
+
+    @Test fun reimbursementLabelAndKeypadHelpersWorkAsExpected() {
+        assertEquals("立替", reimbursementLabel(0L))
+        assertEquals("立替 ✓", reimbursementLabel(500L))
+        assertEquals("", appendReimbursementDigits("", "0"))
+        assertEquals("", appendReimbursementDigits("", "00"))
+        assertEquals("1", appendReimbursementDigits("", "1"))
+        assertEquals("1300", appendReimbursementDigits("13", "00"))
+        assertEquals("1300", appendReimbursementDigits("1300", "999", maxYen = 999_999L))
+        assertEquals("130", backspaceReimbursementDigit("1300"))
+        assertEquals("", backspaceReimbursementDigit(""))
+        assertEquals(0L, parseReimbursementYen(""))
+        assertEquals(1_320L, parseReimbursementYen("1320"))
     }
 
     @Test fun emptyPickupSoftKeyDispatchesPickupAction() {

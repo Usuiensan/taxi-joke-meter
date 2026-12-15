@@ -328,11 +328,12 @@ class MeterController internal constructor(
     }
 
     private suspend fun finishTrip(status: TripStatus, revenueIncluded: Boolean, value: MeterRuntimeSnapshot) {
-        val current = trip ?: return
-        val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
         val db = database()
         try {
-            DutyRecordRepository(db).finishTrip(completed, status, revenueIncluded)
+            val records = DutyRecordRepository(db)
+            val current = trip ?: activeTripId()?.let { records.findTrip(it) } ?: return
+            val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
+            records.finishTrip(completed, status, revenueIncluded)
             if (status == TripStatus.COMPLETED) runCatching {
                 val artifacts = ReceiptArtifactStore(context)
                 val receipt = ReceiptRepository(db).findById(completed.id) ?: return@runCatching

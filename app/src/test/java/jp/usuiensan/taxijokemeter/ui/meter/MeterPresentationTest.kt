@@ -217,6 +217,20 @@ class MeterPresentationTest {
         assertEquals(412f, chargeRailGeometry(12f, 400f, 2f).knobCenterX, 0f)
     }
 
+    @Test fun meterLayoutOrientationFollowsAvailableDimensions() {
+        assertEquals(MeterLayoutOrientation.PORTRAIT, meterLayoutOrientation(390f, 844f))
+        assertEquals(MeterLayoutOrientation.LANDSCAPE, meterLayoutOrientation(844f, 390f))
+        assertEquals(MeterLayoutOrientation.LANDSCAPE, meterLayoutOrientation(600f, 600f))
+    }
+
+    @Test fun portraitSoftKeyRowsPreserveAllStateActionsWithinFourColumns() {
+        MeterState.entries.forEach { state ->
+            val rows = portraitSoftKeyRows(state)
+            assertEquals(softKeyLabels(state), rows.flatten())
+            assertTrue(rows.all { it.size in 1..4 })
+        }
+    }
+
     @Test fun fareDisplaySizingKeepsCurrencySmallerAndAdaptsToDigits() {
         val shortOccupied = fareDisplaySizing(MeterState.OCCUPIED, 280f, "20")
         val longOccupied = fareDisplaySizing(MeterState.OCCUPIED, 280f, "12,340")

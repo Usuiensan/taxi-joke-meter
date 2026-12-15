@@ -142,7 +142,7 @@ fun AppShell() {
     val openFareSettings = { showSettings = true; showMeter = false }
     DisposableEffect(showMeter) {
         activity.requestedOrientation = if (showMeter) {
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         } else {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }

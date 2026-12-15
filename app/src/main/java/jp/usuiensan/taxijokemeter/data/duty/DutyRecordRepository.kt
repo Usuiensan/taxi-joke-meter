@@ -91,6 +91,10 @@ class DutyRecordRepository(private val database: DutyDatabase) {
         }
     }
 
+    suspend fun updateTripTotals(tripId: String, totalFareYen: Long, additionalChargeYen: Long) {
+        database.dutyDao().updateTripTotals(tripId, totalFareYen, additionalChargeYen)
+    }
+
     suspend fun addWaypoint(tripId: String, place: RecordedPlace?) = database.withTransaction {
         if (place != null) {
             val dao = database.dutyDao()

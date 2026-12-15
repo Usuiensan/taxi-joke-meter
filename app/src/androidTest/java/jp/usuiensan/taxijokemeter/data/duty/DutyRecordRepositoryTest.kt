@@ -148,6 +148,11 @@ class DutyRecordRepositoryTest {
 
         repository.setCharge(trip.id, "REIMBURSEMENT", 0, trip.pickupAt.plusSeconds(20), "立替")
         assertTrue(database.dutyDao().findTripCharges(trip.id).isEmpty())
+
+        repository.updateTripTotals(trip.id, 3_500L, 1_000L)
+        val updatedTrip = repository.findTrip(trip.id)!!
+        assertEquals(3_500L, updatedTrip.totalFareYen)
+        assertEquals(1_000L, updatedTrip.additionalChargeYen)
     }
 
     @Test fun waypointsUseOneBasedSequences() = runBlocking {

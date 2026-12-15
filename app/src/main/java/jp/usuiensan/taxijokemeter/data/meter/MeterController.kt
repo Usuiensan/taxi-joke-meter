@@ -135,7 +135,7 @@ class MeterController internal constructor(
                         finishTrip(TripStatus.VOIDED, false, value)
                     }
                 } else enqueue { measurement.updateState(after.roadMode, measurementOccupancyState(after.meterState)) }
-                MeterRuntimeStore.update { state -> state.copy(meterState = after.meterState, menu = after.menu, fareYen = if (after.meterState == MeterState.EMPTY) 0 else state.fareYen, actualDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.actualDistanceMeters, chargeableDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.chargeableDistanceMeters, lowSpeedSeconds = if (after.meterState == MeterState.EMPTY) 0 else state.lowSpeedSeconds, chargeProgress = if (after.meterState == MeterState.EMPTY) null else state.chargeProgress, tripStartedAt = null, currentTripId = if (after.meterState == MeterState.EMPTY) null else state.currentTripId, currentTripNumber = if (after.meterState == MeterState.EMPTY) null else state.currentTripNumber) }
+                MeterRuntimeStore.update { state -> state.copy(meterState = after.meterState, menu = after.menu, fareYen = if (after.meterState == MeterState.EMPTY) 0 else state.fareYen, tollChargesYen = if (after.meterState == MeterState.EMPTY) 0 else state.tollChargesYen, actualDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.actualDistanceMeters, chargeableDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.chargeableDistanceMeters, lowSpeedSeconds = if (after.meterState == MeterState.EMPTY) 0 else state.lowSpeedSeconds, chargeProgress = if (after.meterState == MeterState.EMPTY) null else state.chargeProgress, tripStartedAt = null, currentTripId = if (after.meterState == MeterState.EMPTY) null else state.currentTripId, currentTripNumber = if (after.meterState == MeterState.EMPTY) null else state.currentTripNumber) }
             }
             MeterAction.PICKUP -> {
                 MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu) }
@@ -212,7 +212,7 @@ class MeterController internal constructor(
         if (MeterRuntimeStore.snapshot.value.pickupFeeApplied) return
         val amount = TripChargeSettingsStore(context).load().pickupFeeYen
         if (amount <= 0) return
-        MeterRuntimeStore.update { it.copy(pickupFeeApplied = true, fareChargesYen = it.fareChargesYen + amount, fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen + amount)) }
+        MeterRuntimeStore.update { it.copy(pickupFeeApplied = true, fareChargesYen = it.fareChargesYen + amount, fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen + amount, it.tollChargesYen)) }
         enqueue {
             val tripId = activeTripId() ?: return@enqueue
             val db = database()
@@ -229,11 +229,27 @@ class MeterController internal constructor(
             type,
             FareAdjustmentRates(settings.surchargePercent, settings.discountPercent),
         )
-        MeterRuntimeStore.update { it.copy(fareAdjustmentType = selection.type, fareAdjustmentPercent = selection.percent, fareYen = totalFareYen(it.meteredFareYen, selection.type, selection.percent, it.fareChargesYen)) }
+        MeterRuntimeStore.update { it.copy(fareAdjustmentType = selection.type, fareAdjustmentPercent = selection.percent, fareYen = totalFareYen(it.meteredFareYen, selection.type, selection.percent, it.fareChargesYen, it.tollChargesYen)) }
         enqueue {
             val tripId = activeTripId() ?: return@enqueue
             val db = database()
             try { db.dutyDao().updateTripAdjustment(tripId, selection.type.name, selection.percent) } finally { db.close() }
+        }
+    }
+
+    fun setReimbursement(amountYen: Long) {
+        if (!canInputReimbursement(MeterRuntimeStore.snapshot.value.meterState)) return
+        val sanitized = sanitizeReimbursementYen(amountYen)
+        MeterRuntimeStore.update {
+            it.copy(
+                tollChargesYen = sanitized,
+                fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen, sanitized),
+            )
+        }
+        enqueue {
+            val tripId = activeTripId() ?: return@enqueue
+            val db = database()
+            try { DutyRecordRepository(db).setCharge(tripId, REIMBURSEMENT_CHARGE_TYPE, sanitized, Instant.now(), REIMBURSEMENT_CHARGE_LABEL) } finally { db.close() }
         }
     }
 
@@ -250,7 +266,7 @@ class MeterController internal constructor(
         val pendingReservation = MeterRuntimeStore.snapshot.value.pendingReservation
         val initialCharges = tripStartCharges(before, pendingReservation, settings.pickupFeeYen, settings.reservationFeeYen)
         val initialChargeTotal = initialCharges.values.sum()
-        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = null, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
+        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, tollChargesYen = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = null, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
         val session = currentSessionId() ?: return
         enqueue {
             val db = database()
@@ -304,7 +320,7 @@ class MeterController internal constructor(
 
     private suspend fun finishTrip(status: TripStatus, revenueIncluded: Boolean, value: MeterRuntimeSnapshot) {
         val current = trip ?: return
-        val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen)
+        val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
         val db = database()
         try {
             DutyRecordRepository(db).finishTrip(completed, status, revenueIncluded)
@@ -354,6 +370,8 @@ class MeterController internal constructor(
 
     private companion object {
         const val KEY_PENDING_RESERVATION = "pending_reservation"
+        const val REIMBURSEMENT_CHARGE_TYPE = "REIMBURSEMENT"
+        const val REIMBURSEMENT_CHARGE_LABEL = "立替"
     }
 }
 
@@ -389,3 +407,6 @@ internal fun meterAudioCueForTransition(before: MeterState, after: MeterState) =
 
 internal fun shouldProcessPayment(state: MeterState) = state == MeterState.OCCUPIED
 internal fun shouldFinalizePayment(state: MeterState) = state == MeterState.PAYMENT
+internal const val MAX_REIMBURSEMENT_YEN = 999_999L
+internal fun canInputReimbursement(state: MeterState) = state == MeterState.PAYMENT
+internal fun sanitizeReimbursementYen(amountYen: Long) = amountYen.coerceIn(0L, MAX_REIMBURSEMENT_YEN)

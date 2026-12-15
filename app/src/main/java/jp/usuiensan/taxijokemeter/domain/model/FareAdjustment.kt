@@ -26,5 +26,5 @@ fun adjustedMeteredFareYen(meteredFareYen: Long, type: FareAdjustmentType, perce
     return value.min(BigInteger.valueOf(Long.MAX_VALUE)).toLong()
 }
 
-fun totalFareYen(meteredFareYen: Long, adjustmentType: FareAdjustmentType, adjustmentPercent: Int, fareChargesYen: Long): Long =
-    adjustedMeteredFareYen(meteredFareYen, adjustmentType, adjustmentPercent) + fareChargesYen
+fun totalFareYen(meteredFareYen: Long, adjustmentType: FareAdjustmentType, adjustmentPercent: Int, fareChargesYen: Long, tollChargesYen: Long = 0L): Long =
+    adjustedMeteredFareYen(meteredFareYen, adjustmentType, adjustmentPercent) + fareChargesYen + tollChargesYen

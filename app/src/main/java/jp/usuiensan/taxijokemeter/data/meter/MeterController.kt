@@ -107,10 +107,11 @@ class MeterController internal constructor(
                 enqueue { measurement.updateState(after.roadMode, OccupancyState.OCCUPIED) }
             }
             MeterAction.PAYMENT -> {
+                val tripIdAtDispatch = activeTripId()
                 MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu) }
                 enqueue {
                     measurement.updateState(after.roadMode, measurementOccupancyState(after.meterState))
-                    val tripId = activeTripId() ?: return@enqueue
+                    val tripId = tripIdAtDispatch ?: return@enqueue
                     val db = database()
                     try {
                         DutyRecordRepository(db).upsertDropoff(tripId, latestValidPlace(DrivingSampleRepository(db)))
@@ -120,21 +121,23 @@ class MeterController internal constructor(
             }
             MeterAction.TOTAL -> {
                 val value = MeterRuntimeStore.snapshot.value
+                val tripIdAtDispatch = activeTripId()
                 MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu) }
                 event(DutyEventType.DROPOFF)
                 enqueue {
                     measurement.endFareMeasurement()
                     measurement.updateState(after.roadMode, measurementOccupancyState(after.meterState))
-                    finishTrip(TripStatus.COMPLETED, true, value)
+                    finishTrip(TripStatus.COMPLETED, true, value, tripIdAtDispatch)
                 }
             }
             MeterAction.EMPTY -> {
                 if (before.meterState == MeterState.OCCUPIED) {
                     val value = MeterRuntimeStore.snapshot.value
+                    val tripIdAtDispatch = activeTripId()
                     enqueue {
                         measurement.endFareMeasurement()
                         measurement.updateState(after.roadMode, measurementOccupancyState(after.meterState))
-                        finishTrip(TripStatus.VOIDED, false, value)
+                        finishTrip(TripStatus.VOIDED, false, value, tripIdAtDispatch)
                     }
                 } else enqueue { measurement.updateState(after.roadMode, measurementOccupancyState(after.meterState)) }
                 MeterRuntimeStore.update { state -> state.copy(meterState = after.meterState, menu = after.menu, fareYen = if (after.meterState == MeterState.EMPTY) 0 else state.fareYen, tollChargesYen = if (after.meterState == MeterState.EMPTY) 0 else state.tollChargesYen, actualDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.actualDistanceMeters, chargeableDistanceMeters = if (after.meterState == MeterState.EMPTY) 0 else state.chargeableDistanceMeters, lowSpeedSeconds = if (after.meterState == MeterState.EMPTY) 0 else state.lowSpeedSeconds, chargeProgress = if (after.meterState == MeterState.EMPTY) null else state.chargeProgress, tripStartedAt = null, currentTripId = if (after.meterState == MeterState.EMPTY) null else state.currentTripId, currentTripNumber = if (after.meterState == MeterState.EMPTY) null else state.currentTripNumber) }
@@ -185,9 +188,10 @@ class MeterController internal constructor(
     fun changePassengerCount(passengerCount: Int) {
         if (MeterRuntimeStore.snapshot.value.meterState !in setOf(MeterState.OCCUPIED, MeterState.PAYMENT)) return
         val count = clampPassengerCount(passengerCount)
+        val tripIdAtInput = activeTripId()
         MeterRuntimeStore.update { it.copy(passengerCount = count) }
         enqueue {
-            val tripId = activeTripId() ?: return@enqueue
+            val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
             try { DutyRecordRepository(db).updatePassengerCount(tripId, count) } finally { db.close() }
         }
@@ -195,8 +199,9 @@ class MeterController internal constructor(
 
     fun addWaypoint() {
         if (MeterRuntimeStore.snapshot.value.meterState != MeterState.OCCUPIED) return
+        val tripIdAtInput = activeTripId()
         enqueue {
-            val tripId = activeTripId() ?: return@enqueue
+            val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
             try {
                 val place = latestValidPlace(DrivingSampleRepository(db)) ?: return@enqueue
@@ -214,9 +219,10 @@ class MeterController internal constructor(
         if (MeterRuntimeStore.snapshot.value.pickupFeeApplied) return
         val amount = TripChargeSettingsStore(context).load().pickupFeeYen
         if (amount <= 0) return
+        val tripIdAtInput = activeTripId()
         MeterRuntimeStore.update { it.copy(pickupFeeApplied = true, fareChargesYen = it.fareChargesYen + amount, fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen + amount, it.tollChargesYen)) }
         enqueue {
-            val tripId = activeTripId() ?: return@enqueue
+            val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
             try { DutyRecordRepository(db).addChargeIfAbsent(tripId, "PICKUP_FEE", amount, Instant.now()) } finally { db.close() }
         }
@@ -231,9 +237,10 @@ class MeterController internal constructor(
             type,
             FareAdjustmentRates(settings.surchargePercent, settings.discountPercent),
         )
+        val tripIdAtInput = activeTripId()
         MeterRuntimeStore.update { it.copy(fareAdjustmentType = selection.type, fareAdjustmentPercent = selection.percent, fareYen = totalFareYen(it.meteredFareYen, selection.type, selection.percent, it.fareChargesYen, it.tollChargesYen)) }
         enqueue {
-            val tripId = activeTripId() ?: return@enqueue
+            val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
             try { db.dutyDao().updateTripAdjustment(tripId, selection.type.name, selection.percent) } finally { db.close() }
         }
@@ -287,20 +294,26 @@ class MeterController internal constructor(
         val pendingReservation = MeterRuntimeStore.snapshot.value.pendingReservation
         val initialCharges = tripStartCharges(before, pendingReservation, settings.pickupFeeYen, settings.reservationFeeYen)
         val initialChargeTotal = initialCharges.values.sum()
-        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, tollChargesYen = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = null, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
+        // Pre-assign the trip ID synchronously: inputs confirmed right after
+        // OCCUPIED (reimbursement etc.) capture activeTripId() before the
+        // queued startTrip creates the row, and must get this trip's ID,
+        // not null or the previous trip's.
+        val newTripId = UUID.randomUUID().toString()
+        trip = null
+        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, tollChargesYen = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = newTripId, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
         val session = currentSessionId() ?: return
         enqueue {
             val db = database()
             try {
                 val records = DutyRecordRepository(db)
                 if (before == MeterState.REST) MeterRuntimeStore.snapshot.value.restIntervalId?.let { records.finishRestInterval(it, now, "OCCUPIED_STARTED") }
-                val started = records.startTrip(session, now, fareRule)
-                trip = started
+                val started = records.startTrip(session, now, fareRule, newTripId)
+                if (MeterRuntimeStore.snapshot.value.currentTripId == newTripId) trip = started
                 records.savePickupPlace(started.id, latestValidPlace(DrivingSampleRepository(db)))
                 db.dutyDao().findTripPlace(started.id, "PICKUP", 0)?.let(::enqueueReverseGeocode)
                 initialCharges.forEach { (type, amount) -> records.addChargeIfAbsent(started.id, type, amount, now) }
                 records.appendEvent(session, DutyEvent(UUID.randomUUID().toString(), DutyEventType.PICKUP, now, null, null))
-                MeterRuntimeStore.update { it.copy(currentTripId = started.id, currentTripNumber = started.tripNumber, pendingReservation = if (pendingReservation) false else it.pendingReservation, restIntervalId = null, restStartedAt = null, restDistanceMeters = 0) }
+                MeterRuntimeStore.update { if (it.currentTripId == started.id) it.copy(currentTripNumber = started.tripNumber, pendingReservation = if (pendingReservation) false else it.pendingReservation, restIntervalId = null, restStartedAt = null, restDistanceMeters = 0) else it }
                 if (pendingReservation) reservationPreferences().edit().putBoolean(KEY_PENDING_RESERVATION, false).apply()
                 measurement.updateState(after.roadMode, OccupancyState.OCCUPIED)
                 measurement.beginFareMeasurement(fareRule)
@@ -332,25 +345,25 @@ class MeterController internal constructor(
         }
     }
 
-    private fun activeTripId(): String? = trip?.id ?: MeterRuntimeStore.snapshot.value.currentTripId
+    private fun activeTripId(): String? = MeterRuntimeStore.snapshot.value.currentTripId ?: trip?.id
     private fun currentSessionId(): String? = sessionId ?: MeterRuntimeStore.snapshot.value.dutySessionId
     private suspend fun latestValidPlace(samples: DrivingSampleRepository): RecordedPlace? {
         val session = currentSessionId() ?: return null
         return samples.latestValidByDutySessionId(session)?.toRecordedPlace()
     }
 
-    private suspend fun finishTrip(status: TripStatus, revenueIncluded: Boolean, value: MeterRuntimeSnapshot) {
+    private suspend fun finishTrip(status: TripStatus, revenueIncluded: Boolean, value: MeterRuntimeSnapshot, tripIdAtDispatch: String?) {
         val db = database()
         try {
             val records = DutyRecordRepository(db)
-            val current = trip ?: activeTripId()?.let { records.findTrip(it) } ?: return
+            val current = trip?.takeIf { it.id == tripIdAtDispatch } ?: tripIdAtDispatch?.let { records.findTrip(it) } ?: return
             val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
             records.finishTrip(completed, status, revenueIncluded)
             if (status == TripStatus.COMPLETED) runCatching {
                 savedArtifactsByTripId[completed.id] = saveTripArtifacts(db, completed.id)
             }
         } finally { db.close() }
-        trip = null
+        if (trip?.id == tripIdAtDispatch) trip = null
     }
 
     private suspend fun saveTripArtifacts(db: DutyDatabase, tripId: String): List<Uri> {

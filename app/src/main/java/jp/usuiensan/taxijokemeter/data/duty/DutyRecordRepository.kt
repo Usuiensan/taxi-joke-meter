@@ -46,11 +46,11 @@ class DutyRecordRepository(private val database: DutyDatabase) {
         database.dutyDao().updateEndedAt(id, endedAt)
     }
 
-    suspend fun startTrip(sessionId: String, pickupAt: Instant, fareRule: FareRule): Trip = database.withTransaction {
+    suspend fun startTrip(sessionId: String, pickupAt: Instant, fareRule: FareRule, tripId: String = UUID.randomUUID().toString()): Trip = database.withTransaction {
         val serviceDate = pickupAt.atZone(ZoneId.of("Asia/Tokyo")).toLocalDate().toString()
         val tripNumber = (database.dutyDao().maxTripNumber(serviceDate) ?: 0) + 1
         Trip(
-            id = UUID.randomUUID().toString(), pickupAt = pickupAt, dropoffAt = null,
+            id = tripId, pickupAt = pickupAt, dropoffAt = null,
             pickupPlace = null, dropoffPlace = null, passengerCount = 1,
             operatingDistanceMeters = 0, fareYen = fareRule.initialFareYen, additionalChargeYen = 0,
             paymentMethod = PaymentMethod.UNKNOWN, note = null, status = TripStatus.ACTIVE,

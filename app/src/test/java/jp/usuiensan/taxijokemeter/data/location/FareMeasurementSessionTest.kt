@@ -215,6 +215,22 @@ class FareMeasurementSessionTest {
         assertEquals(true, shouldTickFareFallback(t0 + 3_000_000_000L, null, ticking = false, occupancyState = OccupancyState.OCCUPIED, fareActive = true, fareBeginElapsedRealtimeNanos = t0))
     }
 
+    @Test fun recoveryAfterFallbackTicksDoesNotChargeDistanceAcrossOutage() {
+        val session = FareMeasurementSession(rule)
+        session.begin(OccupancyState.OCCUPIED)
+        session.add(sample(0.001, 1, occupancyState = OccupancyState.OCCUPIED))
+        session.add(sample(0.002, 2, occupancyState = OccupancyState.OCCUPIED))
+        // Outage: synthetic POOR ticks charge time only.
+        session.add(sample(0.002, 7, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        session.add(sample(0.002, 12, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        // Recovery: first VALID re-anchors, second adds only its own segment.
+        session.add(sample(0.005, 13, occupancyState = OccupancyState.OCCUPIED))
+        val result = session.add(sample(0.006, 14, occupancyState = OccupancyState.OCCUPIED))!!
+
+        assertEquals(182L, result.chargeableDistanceMeters)
+        assertEquals(10L, result.lowSpeedSeconds)
+    }
+
     private fun sample(
         longitude: Double,
         second: Long,

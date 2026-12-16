@@ -13,7 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.text.StaticLayout
+import android.graphics.Rect
 import android.text.TextPaint
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
@@ -146,8 +146,40 @@ internal fun receiptFont(context: Context?): Typeface =
     context?.let { ResourcesCompat.getFont(it, jp.usuiensan.taxijokemeter.R.font.receipt_biz_udgothic_regular) }
         ?: Typeface.MONOSPACE
 
-internal fun receiptLayout(receipt: ReceiptData, size: Float, font: Typeface): StaticLayout {
-    val text = ReceiptTextRenderer.render(receipt)
+/**
+ * Draws receipt lines with right-aligned values placed by measured ink width
+ * (Paint.getTextBounds), not by character-count padding. Full/half-width mixes
+ * (e.g. "1096mまで 500円" vs "255mごと +100円") have different rendered widths
+ * at the same character count, so padding left their right edges ragged.
+ */
+internal class ReceiptLayout(
+    val width: Int,
+    val height: Int,
+    private val paint: TextPaint,
+    private val rows: List<Row>,
+    private val rightEdge: Float,
+    private val lineHeight: Float,
+    private val firstBaseline: Float,
+) {
+    internal data class Row(val label: String, val value: String?)
+
+    fun draw(canvas: Canvas) {
+        val bounds = Rect()
+        rows.forEachIndexed { index, row ->
+            val baseline = firstBaseline + index * lineHeight
+            if (row.label.isNotEmpty()) {
+                paint.getTextBounds(row.label, 0, row.label.length, bounds)
+                canvas.drawText(row.label, -bounds.left.toFloat(), baseline, paint)
+            }
+            row.value?.let { value ->
+                paint.getTextBounds(value, 0, value.length, bounds)
+                canvas.drawText(value, rightEdge - bounds.right, baseline, paint)
+            }
+        }
+    }
+}
+
+internal fun receiptLayout(receipt: ReceiptData, size: Float, font: Typeface): ReceiptLayout {
     // Thermal-printer look: the bundled BIZ UDGothic Regular alone reads as a clean
     // textbook UD font, so condense it slightly, fake-bold it for the dark thermal
     // impression, and keep line spacing tight like Font A line feed.
@@ -158,9 +190,42 @@ internal fun receiptLayout(receipt: ReceiptData, size: Float, font: Typeface): S
         textScaleX = 0.94f
         isFakeBoldText = true
     }
-    val divider = text.lineSequence().first { it.startsWith("-----") }
-    val width = ceil(paint.measureText(divider) + size).toInt()
-    return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-        .setLineSpacing(size / 20, 1f)
-        .build()
+    val divider = "-".repeat(40)
+    val rightEdge = paint.measureText(divider)
+    val width = ceil(rightEdge + size).toInt()
+    val bounds = Rect()
+    fun inkWidth(text: String): Float {
+        if (text.isEmpty()) return 0f
+        paint.getTextBounds(text, 0, text.length, bounds)
+        return (bounds.right - bounds.left).toFloat()
+    }
+    fun wrap(text: String): List<String> {
+        if (inkWidth(text) <= rightEdge) return listOf(text)
+        val lines = mutableListOf<String>()
+        var rest = text
+        while (rest.isNotEmpty()) {
+            var count = rest.length
+            while (count > 1 && inkWidth(rest.take(count)) > rightEdge) count--
+            lines += rest.take(count)
+            rest = rest.drop(count)
+        }
+        return lines
+    }
+    val rows = mutableListOf<ReceiptLayout.Row>()
+    ReceiptTextRenderer.renderLines(receipt).forEach { line ->
+        val value = line.value
+        when {
+            value == null -> wrap(line.label).forEach { rows += ReceiptLayout.Row(it, null) }
+            inkWidth(line.label) + size / 2 + inkWidth(value) <= rightEdge ->
+                rows += ReceiptLayout.Row(line.label, value)
+            else -> {
+                wrap(line.label).forEach { rows += ReceiptLayout.Row(it, null) }
+                rows += ReceiptLayout.Row("", value)
+            }
+        }
+    }
+    val metrics = paint.fontMetrics
+    val lineHeight = (metrics.descent - metrics.ascent) + size / 20
+    val height = ceil(lineHeight * rows.size).toInt()
+    return ReceiptLayout(width, height, paint, rows, rightEdge, lineHeight, -metrics.ascent)
 }

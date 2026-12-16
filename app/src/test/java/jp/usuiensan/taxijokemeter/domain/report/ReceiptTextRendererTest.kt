@@ -3,6 +3,7 @@ package jp.usuiensan.taxijokemeter.domain.report
 import jp.usuiensan.taxijokemeter.domain.model.FareAdjustmentType
 import jp.usuiensan.taxijokemeter.domain.model.TripStatus
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,5 +40,15 @@ class ReceiptTextRendererTest {
             pickupPlace = ReceiptPlaceData("PICKUP", 0, at, null, "横浜駅東口", 35.464849, 139.623076),
         ))
         assertTrue(text.contains("横浜駅東口"))
+    }
+
+    @Test fun rightAlignedRowsExposeLabelAndValueSeparately() {
+        // PNG/PDF draw the value by measured ink width; character padding in
+        // render() alone left full/half-width mixes with ragged right edges.
+        val lines = ReceiptTextRenderer.renderLines(receipt)
+        val fare = lines.single { it.label == "請求額" }
+        assertEquals("500円", fare.value)
+        assertTrue(lines.filter { it.value != null }.all { it.label.isNotBlank() })
+        assertTrue(ReceiptTextRenderer.render(receipt).lines().any { it.startsWith("請求額") && it.endsWith("500円") })
     }
 }

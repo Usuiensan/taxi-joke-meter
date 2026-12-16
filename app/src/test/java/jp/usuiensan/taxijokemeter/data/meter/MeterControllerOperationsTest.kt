@@ -10,6 +10,15 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class MeterControllerOperationsTest {
     @Test fun concurrentRuntimeUpdatesPreserveRestAndGpsFields() {
@@ -41,6 +50,73 @@ class MeterControllerOperationsTest {
         } finally {
             executor.shutdownNow()
             MeterRuntimeStore.update { MeterRuntimeSnapshot() }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun tripArtifactWorkDoesNotBlockTheOperationQueue() = runBlocking<Unit> {
+        // TOTAL直後に次tripを始めても、住所解決・PNG生成の完了を待たずに
+        // operationキュー（計測開始）が進むこと。
+        val operationDispatcher = newSingleThreadContext("operation")
+        val artifactDispatcher = Executors.newFixedThreadPool(2).asCoroutineDispatcher()
+        val release = CountDownLatch(1)
+        try {
+            val operationScope = CoroutineScope(operationDispatcher)
+            val runner = TripArtifactRunner(CoroutineScope(artifactDispatcher))
+            val artifactStarted = CompletableDeferred<Unit>()
+            val artifact = runner.schedule("trip-1") {
+                artifactStarted.complete(Unit)
+                release.await(5, TimeUnit.SECONDS)
+            }
+            artifactStarted.await()
+
+            val measurementStarted = CompletableDeferred<String>()
+            operationScope.launch { measurementStarted.complete("started") }
+            assertEquals("started", withTimeout(500) { measurementStarted.await() })
+
+            // 別tripのartifactも前tripの生成完了に待たされない。
+            val otherTripArtifact = CompletableDeferred<String>()
+            runner.schedule("trip-2") { otherTripArtifact.complete("saved") }
+            assertEquals("saved", withTimeout(500) { otherTripArtifact.await() })
+
+            release.countDown()
+            artifact.join()
+        } finally {
+            release.countDown()
+            operationDispatcher.close()
+            artifactDispatcher.close()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun sameTripArtifactsRunInScheduleOrder() = runBlocking<Unit> {
+        // 立替変更時の再生成は、TOTAL時の初回生成が終わってから走ること
+        // （旧ファイル削除が新しい生成を消さないため）。
+        val artifactDispatcher = newSingleThreadContext("artifact")
+        val release = CountDownLatch(1)
+        try {
+            val runner = TripArtifactRunner(CoroutineScope(artifactDispatcher))
+            val order = mutableListOf<String>()
+            val firstStarted = CompletableDeferred<Unit>()
+            val first = runner.schedule("trip-1") {
+                order += "initial-start"
+                firstStarted.complete(Unit)
+                release.await(5, TimeUnit.SECONDS)
+                order += "initial-end"
+            }
+            firstStarted.await()
+            val second = runner.schedule("trip-1") { order += "regenerate" }
+
+            Thread.sleep(100)
+            assertEquals(listOf("initial-start"), order)
+
+            release.countDown()
+            first.join()
+            second.join()
+            assertEquals(listOf("initial-start", "initial-end", "regenerate"), order)
+        } finally {
+            release.countDown()
+            artifactDispatcher.close()
         }
     }
 

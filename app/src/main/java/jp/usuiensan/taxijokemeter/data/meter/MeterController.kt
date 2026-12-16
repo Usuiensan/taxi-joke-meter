@@ -53,6 +53,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class MeterController internal constructor(
     private val context: Context,
@@ -62,6 +63,10 @@ class MeterController internal constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val reverseGeocodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 住所解決（最大15秒待ち）とPNG生成はoperationキュー外で走らせる。
+    // キュー内だとTOTAL直後に始めた次tripの計測開始が待たされ、
+    // 初期区間の距離・低速時間が課金されない。
+    private val artifactRunner = TripArtifactRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO))
     private val operationMutex = Mutex()
     private val measurement = DutyMeasurementController(context)
     // 現在地表示（LocationMeasurementService）と同じ合成順序を使う。
@@ -76,7 +81,7 @@ class MeterController internal constructor(
     private val roadModeController = RoadModeController()
     private var sessionId: String? = null
     private var trip: Trip? = null
-    private val savedArtifactsByTripId = mutableMapOf<String, List<Uri>>()
+    private val savedArtifactsByTripId = ConcurrentHashMap<String, List<Uri>>()
     private var fareRule = FareRuleStore(context).load()
 
     fun ensureMeasurementRunning() {
@@ -285,7 +290,9 @@ class MeterController internal constructor(
                 if (stateAtInput == MeterState.TOTAL) {
                     // The receipt/report PNGs saved at TOTAL still show the old
                     // amount; replace them so the gallery matches the DB.
-                    runCatching { regenerateTripArtifacts(db, tripId) }
+                    // Regeneration runs outside the operation queue (and after
+                    // the initial TOTAL artifact job for the same trip).
+                    scheduleTripArtifacts(tripId, regenerate = true)
                 }
             } finally { db.close() }
         }
@@ -369,11 +376,22 @@ class MeterController internal constructor(
             val current = trip?.takeIf { it.id == tripIdAtDispatch } ?: tripIdAtDispatch?.let { records.findTrip(it) } ?: return
             val completed = current.copy(fareAdjustmentType = value.fareAdjustmentType, fareAdjustmentPercent = value.fareAdjustmentPercent, dropoffAt = Instant.now(), operatingDistanceMeters = value.chargeableDistanceMeters, fareYen = value.meteredFareYen, status = status, lowSpeedSeconds = value.lowSpeedSeconds, revenueIncluded = revenueIncluded, actualDistanceMeters = value.actualDistanceMeters, chargeableDistanceMeters = value.chargeableDistanceMeters, meteredFareYen = value.meteredFareYen, totalFareYen = value.fareYen, additionalChargeYen = value.fareChargesYen + value.tollChargesYen)
             records.finishTrip(completed, status, revenueIncluded)
-            if (status == TripStatus.COMPLETED) runCatching {
-                savedArtifactsByTripId[completed.id] = saveTripArtifacts(db, completed.id)
-            }
+            // DB確定だけをキュー内で済ませ、住所解決とPNG生成は外へ出す。
+            if (status == TripStatus.COMPLETED) scheduleTripArtifacts(completed.id)
         } finally { db.close() }
         if (trip?.id == tripIdAtDispatch) trip = null
+    }
+
+    private fun scheduleTripArtifacts(tripId: String, regenerate: Boolean = false) {
+        artifactRunner.schedule(tripId) {
+            runCatching {
+                val db = database()
+                try {
+                    if (regenerate) regenerateTripArtifacts(db, tripId)
+                    else savedArtifactsByTripId[tripId] = saveTripArtifacts(db, tripId)
+                } finally { db.close() }
+            }
+        }
     }
 
     private suspend fun saveTripArtifacts(db: DutyDatabase, tripId: String): List<Uri> {
@@ -446,6 +464,30 @@ class MeterController internal constructor(
         const val REIMBURSEMENT_CHARGE_TYPE = "REIMBURSEMENT"
         const val REIMBURSEMENT_CHARGE_LABEL = "立替"
         const val PLACE_ADDRESS_RESOLVE_TIMEOUT_MS = 15_000L
+    }
+}
+
+/**
+ * レシート/レポート生成をoperationキュー外で実行する。
+ * 同じtripの生成（TOTAL時の初回生成と立替変更時の再生成）は
+ * スケジュール順に直列化し、旧ファイル削除が新しい生成を消さないようにする。
+ * 別tripやoperationキューの処理は待たせない。
+ */
+internal class TripArtifactRunner(private val scope: CoroutineScope) {
+    private val lock = Any()
+    private val jobsByTripId = mutableMapOf<String, Job>()
+
+    fun schedule(tripId: String, task: suspend () -> Unit): Job = synchronized(lock) {
+        val previous = jobsByTripId[tripId]
+        val job = scope.launch {
+            previous?.join()
+            task()
+        }
+        jobsByTripId[tripId] = job
+        job.invokeOnCompletion {
+            synchronized(lock) { if (jobsByTripId[tripId] === job) jobsByTripId.remove(tripId) }
+        }
+        job
     }
 }
 

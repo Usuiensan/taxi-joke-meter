@@ -28,8 +28,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Release tag is v<versionName>.<run_number> and versionCode is the run number. */
-fun parseReleaseVersionCode(tag: String): Int? =
-    tag.trim().removePrefix("v").substringAfterLast('.').toIntOrNull()
+fun parseReleaseVersionCode(tag: String): Int? {
+    val parts = tag.trim().removePrefix("v").split('.')
+    if (parts.size != 3) return null
+    return parts[2].toIntOrNull()
+}
 
 fun isNewerRelease(tag: String, currentVersionCode: Int): Boolean {
     val latest = parseReleaseVersionCode(tag) ?: return false

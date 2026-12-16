@@ -325,7 +325,7 @@ private class ReportImage(private val data: SafetyReportData) {
         StaticLayout.Builder.obtain(value, 0, value.length, detailPaint, DETAIL_WIDTH - 28).build()
 
     private fun place(place: ReceiptPlaceData?) =
-        place?.address?.takeIf(String::isNotBlank) ?: place?.landmarkName?.takeIf(String::isNotBlank) ?: "位置情報なし"
+        place?.displayText ?: "位置情報なし"
 
     private fun rect(x: Float, y: Float, right: Float, bottom: Float, color: Int) {
         paint.color = color

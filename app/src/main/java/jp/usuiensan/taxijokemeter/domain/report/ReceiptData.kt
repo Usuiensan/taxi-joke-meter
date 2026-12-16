@@ -5,7 +5,23 @@ import jp.usuiensan.taxijokemeter.domain.model.FareRule
 import jp.usuiensan.taxijokemeter.domain.model.TripStatus
 import java.time.Instant
 
-data class ReceiptPlaceData(val type: String, val sequence: Int, val recordedAt: Instant, val address: String?, val landmarkName: String?)
+data class ReceiptPlaceData(
+    val type: String,
+    val sequence: Int,
+    val recordedAt: Instant,
+    val address: String?,
+    val landmarkName: String?,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+) {
+    /** 住所→施設名→座標の順で、記録済みの地点情報があれば必ず何か出る表示文字列。 */
+    val displayText: String?
+        get() = address?.takeIf(String::isNotBlank)
+            ?: landmarkName?.takeIf(String::isNotBlank)
+            ?: if (latitude != null && longitude != null) {
+                "%.6f, %.6f".format(java.util.Locale.US, latitude, longitude)
+            } else null
+}
 data class ReceiptChargeData(val type: String, val amountYen: Long, val label: String?)
 
 data class ReceiptData(

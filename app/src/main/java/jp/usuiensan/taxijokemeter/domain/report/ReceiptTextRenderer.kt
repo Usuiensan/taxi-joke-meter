@@ -47,7 +47,7 @@ object ReceiptTextRenderer {
     }.trimEnd()
 
     private fun StringBuilder.appendPlace(label: String, at: Instant?, place: ReceiptPlaceData?) {
-        val address = place?.address?.takeIf(String::isNotBlank) ?: place?.landmarkName?.takeIf(String::isNotBlank) ?: "-"
+        val address = place?.displayText ?: "-"
         appendLine("$label ${at?.let(time::format) ?: "時刻不明"}  $address")
         place?.landmarkName?.takeIf { it.isNotBlank() && it != address }?.let { appendLine("         $it") }
     }

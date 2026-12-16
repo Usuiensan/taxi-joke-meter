@@ -10,7 +10,10 @@ import jp.usuiensan.taxijokemeter.data.fare.FareRuleStore
 import jp.usuiensan.taxijokemeter.data.fare.TripChargeSettingsStore
 import jp.usuiensan.taxijokemeter.data.location.DutyMeasurementController
 import jp.usuiensan.taxijokemeter.data.location.hasLocationPermission
+import jp.usuiensan.taxijokemeter.data.location.CompositeReverseGeocoder
 import jp.usuiensan.taxijokemeter.data.location.GoogleReverseGeocoder
+import jp.usuiensan.taxijokemeter.data.location.OfflineReverseGeocoder
+import jp.usuiensan.taxijokemeter.data.location.OrsReverseGeocoder
 import jp.usuiensan.taxijokemeter.data.receipt.ReceiptArtifactStore
 import jp.usuiensan.taxijokemeter.data.receipt.ReceiptRepository
 import jp.usuiensan.taxijokemeter.data.safety.SafetyEventRepository
@@ -61,7 +64,14 @@ class MeterController internal constructor(
     private val reverseGeocodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val operationMutex = Mutex()
     private val measurement = DutyMeasurementController(context)
-    private val reverseGeocoder = reverseGeocoder ?: GoogleReverseGeocoder(context)
+    // 現在地表示（LocationMeasurementService）と同じ合成順序を使う。
+    // Google単体だとリリースAPKではAPIキー未設定で常にnullになり、
+    // 乗車・降車地点の住所がレシートに出なかった。
+    private val reverseGeocoder = reverseGeocoder ?: CompositeReverseGeocoder(
+        OfflineReverseGeocoder(context),
+        OrsReverseGeocoder(),
+        GoogleReverseGeocoder(context),
+    )
     private val audioCuePlayer = AudioCuePlayer({ cue -> MeterAudioResources.resourceId(context, cue) }, MediaPlayerAudioCueSink(context), safetyPlaybackGuard = ProcessSafetyPlaybackGuard)
     private val roadModeController = RoadModeController()
     private var sessionId: String? = null
@@ -367,6 +377,9 @@ class MeterController internal constructor(
     }
 
     private suspend fun saveTripArtifacts(db: DutyDatabase, tripId: String): List<Uri> {
+        // 降車地点の住所解決はPAYMENT時に非同期で走るため、TOTAL直後の
+        // レシート保存に間に合わないことがある。保存前に未解決分を待つ。
+        runCatching { resolveMissingPlaceAddresses(db, tripId) }
         val artifacts = ReceiptArtifactStore(context)
         val receipt = ReceiptRepository(db).findById(tripId) ?: return emptyList()
         val stamp = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Tokyo"))
@@ -387,27 +400,41 @@ class MeterController internal constructor(
     private fun enqueue(operation: suspend () -> Unit) { scope.launch { operationMutex.withLock { operation() } } }
     private fun enqueueReverseGeocode(place: TripPlaceEntity) {
         reverseGeocodeScope.launchReverseGeocode(Dispatchers.IO) {
-            val result = try {
-                reverseGeocoder.reverseGeocode(place.latitude, place.longitude)
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                null
-            } ?: return@launchReverseGeocode
             val db = database()
             try {
-                db.dutyDao().updateTripPlaceAddresses(
-                    place.id,
-                    place.recordedAt,
-                    place.latitude,
-                    place.longitude,
-                    result.canonicalAddress,
-                    reportAddressForAccuracy(result, place.accuracyMeters ?: Double.POSITIVE_INFINITY),
-                    result.landmarkName,
-                    result.landmarkDetail,
-                )
+                resolvePlaceAddress(db, place)
             } finally { db.close() }
         }
+    }
+
+    private suspend fun resolveMissingPlaceAddresses(db: DutyDatabase, tripId: String) {
+        val missing = db.dutyDao().findTripPlaces(tripId)
+            .filter { it.reportAddress.isNullOrBlank() && it.canonicalAddress.isNullOrBlank() && it.landmarkName.isNullOrBlank() }
+        if (missing.isEmpty()) return
+        // 解決に失敗してもレシート自体は座標表示で保存する。待ちすぎないよう上限を付ける。
+        kotlinx.coroutines.withTimeoutOrNull(PLACE_ADDRESS_RESOLVE_TIMEOUT_MS) {
+            missing.forEach { resolvePlaceAddress(db, it) }
+        }
+    }
+
+    private suspend fun resolvePlaceAddress(db: DutyDatabase, place: TripPlaceEntity) {
+        val result = try {
+            reverseGeocoder.reverseGeocode(place.latitude, place.longitude)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            null
+        } ?: return
+        db.dutyDao().updateTripPlaceAddresses(
+            place.id,
+            place.recordedAt,
+            place.latitude,
+            place.longitude,
+            result.canonicalAddress,
+            reportAddressForAccuracy(result, place.accuracyMeters ?: Double.POSITIVE_INFINITY),
+            result.landmarkName,
+            result.landmarkDetail,
+        )
     }
     private fun database() = DutyDatabase.build(context, databaseName)
     private fun reservationPreferences() = context.getSharedPreferences("meter_runtime", Context.MODE_PRIVATE)
@@ -418,6 +445,7 @@ class MeterController internal constructor(
         const val KEY_PENDING_RESERVATION = "pending_reservation"
         const val REIMBURSEMENT_CHARGE_TYPE = "REIMBURSEMENT"
         const val REIMBURSEMENT_CHARGE_LABEL = "立替"
+        const val PLACE_ADDRESS_RESOLVE_TIMEOUT_MS = 15_000L
     }
 }
 

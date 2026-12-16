@@ -41,10 +41,6 @@ fun isNewerRelease(tag: String, currentVersionCode: Int): Boolean {
 
 data class UpdateInfo(val tag: String, val apkUrl: String)
 
-private const val PREFS = "self_update"
-private const val KEY_LAST_CHECK = "last_check_ms"
-private const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
-
 suspend fun fetchLatestUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
     runCatching {
         val conn = URL("https://api.github.com/repos/Usuiensan/taxi-joke-meter/releases/latest")
@@ -107,7 +103,7 @@ private fun installApk(context: Context, file: File) {
     })
 }
 
-/** Checks GitHub Releases at most once a day; failures are silent. */
+/** Checks GitHub Releases on every launch; failures are silent and retried next launch. */
 @Composable
 fun SelfUpdateChecker() {
     val context = LocalContext.current
@@ -117,10 +113,6 @@ fun SelfUpdateChecker() {
     var dismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) return@LaunchedEffect
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
         update = fetchLatestUpdate()
     }
 

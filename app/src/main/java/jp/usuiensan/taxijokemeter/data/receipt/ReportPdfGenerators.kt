@@ -83,8 +83,8 @@ private class ReportCanvas(private val pdf: PdfDocument, private val data: Safet
 }
 
 object ReceiptPdfGenerator {
-    fun write(receipt: ReceiptData, file: File) {
-        val layout = receiptLayout(receipt, 9f, Typeface.MONOSPACE)
+    fun write(receipt: ReceiptData, file: File, font: Typeface = Typeface.MONOSPACE) {
+        val layout = receiptLayout(receipt, 9f, font)
         val width = layout.width + 16
         val pdf = PdfDocument()
         try {

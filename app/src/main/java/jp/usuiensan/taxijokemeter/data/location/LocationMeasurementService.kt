@@ -170,7 +170,11 @@ class LocationMeasurementService : Service() {
                     }
                 }
             }
-            val accumulation = if (shouldAccumulateFare(sample.occupancyState) && (isGpsFix || sample.occupancyState == OccupancyState.OCCUPIED)) fareMeasurement?.add(sample) else null
+            // Network-only fixes enter time fallback immediately, like
+            // accuracy above 30m: drop their reported accuracy on the fare
+            // path so a 15-30m network accuracy is not treated as degraded.
+            val fareSample = if (isGpsFix) sample else sample.copy(accuracyMeters = Double.POSITIVE_INFINITY)
+            val accumulation = if (shouldAccumulateFare(sample.occupancyState) && (isGpsFix || sample.occupancyState == OccupancyState.OCCUPIED)) fareMeasurement?.add(fareSample) else null
             if (accumulation != null || (sample.isFareContinuable && shouldAccumulateFare(sample.occupancyState) && (isGpsFix || sample.occupancyState == OccupancyState.OCCUPIED))) {
                 lastFareContinuableElapsedNanos = location.elapsedRealtimeNanos.takeIf { it > 0L } ?: nowElapsedRealtimeNanos
                 fareFallbackTicking = false
@@ -248,7 +252,9 @@ class LocationMeasurementService : Service() {
         repository = DrivingSampleRepository(database)
         safetyEventRepository = SafetyEventRepository(database)
         audioCuePlayer = AudioCuePlayer({ cue -> MeterAudioResources.resourceId(this, cue) }, MediaPlayerAudioCueSink(this), safetyPlaybackGuard = jp.usuiensan.taxijokemeter.data.meter.ProcessSafetyPlaybackGuard)
-        mapper = LocationSampleMapper(MeasurementQualityPolicy(20.0, Duration.ofSeconds(5)))
+        // Accuracy above 15m is POOR_ACCURACY; FareMeasurementSession splits
+        // that into degraded (15-30m, 3s sustained entry) vs immediate (>30m).
+        mapper = LocationSampleMapper(MeasurementQualityPolicy(15.0, Duration.ofSeconds(5)))
         currentLocationGeocoder = CompositeReverseGeocoder(
             OfflineReverseGeocoder(this),
             OrsReverseGeocoder(),

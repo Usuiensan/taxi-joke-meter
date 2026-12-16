@@ -32,7 +32,7 @@ class ReceiptArtifactStore(private val context: Context) {
     fun writePng(receipt: ReceiptData): File = file(receipt, "png").also { target ->
         target.outputStream().use { ReceiptPngRenderer.write(receipt, context, it) }
     }
-    fun writePdf(receipt: ReceiptData): File = file(receipt, "pdf").also { ReceiptPdfGenerator.write(receipt, it) }
+    fun writePdf(receipt: ReceiptData): File = file(receipt, "pdf").also { ReceiptPdfGenerator.write(receipt, it, receiptFont(context)) }
     fun writeSafetyReportPdf(report: SafetyReportData): File = File(File(context.cacheDir, "receipts").apply(File::mkdirs), "safety_report_${report.generatedAt.atZone(java.time.ZoneId.of("Asia/Tokyo")).toLocalDate().toString().replace("-", "")}_${report.trips.firstOrNull()?.tripNumber ?: 0}.pdf").also { SafetyReportPdfGenerator.write(report, it) }
     fun saveReceiptPng(receipt: ReceiptData, displayName: String): Uri =
         savePngToGallery(displayName) { ReceiptPngRenderer.write(receipt, context, it) }
@@ -132,21 +132,35 @@ object ReceiptPngRenderer {
     }
 
     fun render(receipt: ReceiptData, context: Context? = null): Bitmap {
-        val font = context?.let { ResourcesCompat.getFont(it, jp.usuiensan.taxijokemeter.R.font.receipt_biz_udgothic_regular) }
-        val layout = receiptLayout(receipt, 20f, font ?: Typeface.MONOSPACE)
-        val bitmap = Bitmap.createBitmap(layout.width + 24, layout.height + 24, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap).apply { drawColor(Color.WHITE); translate(12f, 12f) }
+        // Render at 3x so the receipt stays crisp when shown full-screen on a phone;
+        // at the old 20px size the ~424px-wide PNG was upscaled and looked blurry.
+        val layout = receiptLayout(receipt, 60f, receiptFont(context))
+        val bitmap = Bitmap.createBitmap(layout.width + 72, layout.height + 72, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { drawColor(Color.WHITE); translate(36f, 36f) }
         layout.draw(canvas)
         return bitmap
     }
 }
 
+internal fun receiptFont(context: Context?): Typeface =
+    context?.let { ResourcesCompat.getFont(it, jp.usuiensan.taxijokemeter.R.font.receipt_biz_udgothic_regular) }
+        ?: Typeface.MONOSPACE
+
 internal fun receiptLayout(receipt: ReceiptData, size: Float, font: Typeface): StaticLayout {
     val text = ReceiptTextRenderer.render(receipt)
-    val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = size; typeface = font }
+    // Thermal-printer look: the bundled BIZ UDGothic Regular alone reads as a clean
+    // textbook UD font, so condense it slightly, fake-bold it for the dark thermal
+    // impression, and keep line spacing tight like Font A line feed.
+    val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        textSize = size
+        typeface = font
+        textScaleX = 0.94f
+        isFakeBoldText = true
+    }
     val divider = text.lineSequence().first { it.startsWith("-----") }
     val width = ceil(paint.measureText(divider) + size).toInt()
     return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-        .setLineSpacing(size / 5, 1f)
+        .setLineSpacing(size / 20, 1f)
         .build()
 }

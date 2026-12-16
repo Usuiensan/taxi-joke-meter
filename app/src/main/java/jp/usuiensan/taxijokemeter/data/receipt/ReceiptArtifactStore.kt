@@ -205,7 +205,11 @@ internal fun receiptLayout(receipt: ReceiptData, size: Float, font: Typeface): R
         var rest = text
         while (rest.isNotEmpty()) {
             var count = rest.length
-            while (count > 1 && inkWidth(rest.take(count)) > rightEdge) count--
+            // Step by code point so wrapping never splits a surrogate pair
+            // (e.g. 𠮷 in an address) into replacement glyphs.
+            while (count > 1 && inkWidth(rest.take(count)) > rightEdge) {
+                count -= Character.charCount(rest.codePointBefore(count))
+            }
             lines += rest.take(count)
             rest = rest.drop(count)
         }

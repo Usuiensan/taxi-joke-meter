@@ -1,3 +1,11 @@
+# リリース運用メモ（重要）:
+# - versionCode / versionName 末尾 / タグ末尾はすべて github.run_number。
+#   このファイルの作り直し（削除→再作成）やリネーム、workflow名の変更は厳禁。
+#   run_number が 1 から振り直され versionCode が逆行し、自動アップデートが壊れる。
+# - リリースが失敗したらダミーPRを作らず、Actions UI で該当 run を Re-run する。
+#   Re-run では run_number が変わらないため、同番号のままタグ・versionCode が出る。
+#   ただし後続リリースが既に出ている場合は Re-run しないこと
+#   （古い versionCode のリリースが Latest になってしまうため）。
 name: Release APK
 
 on:
@@ -7,15 +15,22 @@ on:
 permissions:
   contents: write
 
+# 連続マージ時の並行リリースを直列化し、古い run が後から完了して
+# Latest を古い versionCode に戻す事故を防ぐ。キャンセルはしない。
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Build release APK
         env:
           ORG_GRADLE_PROJECT_orsApiKey: ${{ secrets.ORS_API_KEY }}

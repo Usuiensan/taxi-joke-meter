@@ -21,7 +21,7 @@ jobs:
           ORG_GRADLE_PROJECT_orsApiKey: ${{ secrets.ORS_API_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease -PversionCode=${{ github.run_number }} -PversionName=0.1.${{ github.run_number }}
       - name: Sign APK
         env:
           KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -33,12 +33,9 @@ jobs:
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign --ks signing/keystore.p12 --ks-type PKCS12 --ks-key-alias taxijokemeter --ks-pass pass:"$KS_PASS" --key-pass pass:"$KEY_PASS" --out "$RUNNER_TEMP/taxi-joke-meter.apk" "$RUNNER_TEMP/aligned.apk"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/taxi-joke-meter.apk"
-      - name: Read versionName
-        id: ver
-        run: echo "name=$(grep -oP 'versionName\s*=\s*\"\K[^\"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.name }}.${{ github.run_number }}
-          name: v${{ steps.ver.outputs.name }}.${{ github.run_number }}
+          tag_name: v0.1.${{ github.run_number }}
+          name: v0.1.${{ github.run_number }}
           files: ${{ runner.temp }}/taxi-joke-meter.apk

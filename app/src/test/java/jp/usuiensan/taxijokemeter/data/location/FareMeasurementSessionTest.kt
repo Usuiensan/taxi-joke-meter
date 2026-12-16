@@ -159,8 +159,11 @@ class FareMeasurementSessionTest {
 
         val result = session.add(sample(0.003, 7, occupancyState = OccupancyState.OCCUPIED))
 
+        // One good sample is not enough to leave time fallback: the segment
+        // is still charged as time and no distance is bridged.
         assertEquals(0L, result!!.chargeableDistanceMeters)
-        assertEquals(5L, result.lowSpeedSeconds)
+        assertEquals(6L, result.lowSpeedSeconds)
+        assertEquals(FareMeasurementMode.TIME_FALLBACK, result.mode)
     }
 
     @Test fun poorAccuracyFromFareBeginAdvancesLowSpeedTime() {
@@ -223,12 +226,81 @@ class FareMeasurementSessionTest {
         // Outage: synthetic POOR ticks charge time only.
         session.add(sample(0.002, 7, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
         session.add(sample(0.002, 12, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
-        // Recovery: first VALID re-anchors, second adds only its own segment.
-        session.add(sample(0.005, 13, occupancyState = OccupancyState.OCCUPIED))
-        val result = session.add(sample(0.006, 14, occupancyState = OccupancyState.OCCUPIED))!!
+        // Recovery needs accuracy <= 5m sustained for 10s; until then time
+        // keeps accumulating and distance does not move.
+        var result = session.add(sample(0.005, 13, occupancyState = OccupancyState.OCCUPIED))!!
+        for (second in 14L..23L) {
+            result = session.add(sample(0.005 + (second - 13) * 0.001, second, occupancyState = OccupancyState.OCCUPIED))!!
+        }
+        assertEquals(FareMeasurementMode.DISTANCE, result.mode)
+        result = session.add(sample(0.016, 24, occupancyState = OccupancyState.OCCUPIED))!!
 
         assertEquals(182L, result.chargeableDistanceMeters)
-        assertEquals(10L, result.lowSpeedSeconds)
+        assertEquals(21L, result.lowSpeedSeconds)
+    }
+
+
+    @Test fun recoveryRequiresFiveMeterAccuracyForTenSeconds() {
+        val session = FareMeasurementSession(rule)
+        session.begin(OccupancyState.OCCUPIED)
+        session.add(sample(0.001, 1, occupancyState = OccupancyState.OCCUPIED))
+        session.add(sample(0.002, 2, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        // Accuracy 5m from t=3: at t=12 only 9s sustained, still fallback.
+        var result = session.add(sample(0.003, 3, occupancyState = OccupancyState.OCCUPIED))!!
+        for (second in 4L..12L) {
+            result = session.add(sample(0.003 + (second - 3) * 0.001, second, occupancyState = OccupancyState.OCCUPIED))!!
+        }
+        assertEquals(FareMeasurementMode.TIME_FALLBACK, result.mode)
+        assertEquals(0L, result.chargeableDistanceMeters)
+        assertEquals(11L, result.lowSpeedSeconds)
+        // t=13 reaches 10s sustained: back to distance mode, time charged
+        // up to recovery, no distance bridged across the fallback.
+        result = session.add(sample(0.013, 13, occupancyState = OccupancyState.OCCUPIED))!!
+        assertEquals(FareMeasurementMode.DISTANCE, result.mode)
+        assertEquals(0L, result.chargeableDistanceMeters)
+        assertEquals(12L, result.lowSpeedSeconds)
+        // Following segment charges distance again.
+        result = session.add(sample(0.014, 14, occupancyState = OccupancyState.OCCUPIED))!!
+        assertEquals(91L, result.chargeableDistanceMeters)
+        assertEquals(12L, result.lowSpeedSeconds)
+    }
+
+    @Test fun accuracyAboveFiveMetersResetsRecoveryCountdown() {
+        val session = FareMeasurementSession(rule)
+        session.begin(OccupancyState.OCCUPIED)
+        session.add(sample(0.001, 1, occupancyState = OccupancyState.OCCUPIED))
+        session.add(sample(0.002, 2, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        for (second in 3L..11L) {
+            session.add(sample(0.003, second, occupancyState = OccupancyState.OCCUPIED))
+        }
+        // 10m accuracy (still VALID) at t=12 resets the countdown.
+        var result = session.add(sample(0.003, 12, occupancyState = OccupancyState.OCCUPIED, accuracyMeters = 10.0))!!
+        assertEquals(FareMeasurementMode.TIME_FALLBACK, result.mode)
+        for (second in 13L..22L) {
+            result = session.add(sample(0.003, second, occupancyState = OccupancyState.OCCUPIED))!!
+        }
+        assertEquals(FareMeasurementMode.TIME_FALLBACK, result.mode)
+        result = session.add(sample(0.003, 23, occupancyState = OccupancyState.OCCUPIED))!!
+        assertEquals(FareMeasurementMode.DISTANCE, result.mode)
+        assertEquals(22L, result.lowSpeedSeconds)
+        assertEquals(0L, result.chargeableDistanceMeters)
+    }
+
+    @Test fun poorSampleDuringCountdownResetsRecovery() {
+        val session = FareMeasurementSession(rule)
+        session.begin(OccupancyState.OCCUPIED, startElapsedRealtimeNanos = 1_000_000_000L, startTimestamp = Instant.ofEpochSecond(1))
+        session.add(sample(0.001, 2, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        for (second in 3L..11L) {
+            session.add(sample(0.003, second, occupancyState = OccupancyState.OCCUPIED))
+        }
+        session.add(sample(0.003, 12, MeasurementQuality.POOR_ACCURACY, speedMps = null, occupancyState = OccupancyState.OCCUPIED))
+        var result = session.add(sample(0.003, 13, occupancyState = OccupancyState.OCCUPIED))!!
+        for (second in 14L..22L) {
+            result = session.add(sample(0.003, second, occupancyState = OccupancyState.OCCUPIED))!!
+        }
+        assertEquals(FareMeasurementMode.TIME_FALLBACK, result.mode)
+        result = session.add(sample(0.003, 23, occupancyState = OccupancyState.OCCUPIED))!!
+        assertEquals(FareMeasurementMode.DISTANCE, result.mode)
     }
 
     private fun sample(
@@ -237,9 +309,10 @@ class FareMeasurementSessionTest {
         quality: MeasurementQuality = MeasurementQuality.VALID,
         speedMps: Double? = 10.0,
         occupancyState: OccupancyState = OccupancyState.EMPTY,
+        accuracyMeters: Double = 5.0,
     ) = DrivingSample(
         dutySessionId = "duty-1", timestamp = Instant.ofEpochSecond(second), latitude = 35.0,
-        longitude = longitude, accuracyMeters = 5.0, speedMps = speedMps, bearingDegrees = null,
+        longitude = longitude, accuracyMeters = accuracyMeters, speedMps = speedMps, bearingDegrees = null,
         roadMode = RoadMode.GENERAL, occupancyState = occupancyState,
         measurementQuality = quality, elapsedRealtimeNanos = second * 1_000_000_000L,
         speedSource = SpeedSource.REPORTED,

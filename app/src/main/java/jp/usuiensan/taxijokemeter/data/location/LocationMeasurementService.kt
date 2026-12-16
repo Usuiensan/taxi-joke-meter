@@ -106,6 +106,9 @@ class LocationMeasurementService : Service() {
     private lateinit var placesFacilitySearcher: GooglePlacesFacilitySearcher
     private val stationaryPlacesTracker = StationaryPlacesTracker()
     private var chargeModeController: ChargeProgressModeController? = null
+    private var lastFareContinuableElapsedNanos: Long? = null
+    private var fareBeginElapsedNanos: Long? = null
+    private var fareFallbackTicking = false
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -167,7 +170,11 @@ class LocationMeasurementService : Service() {
                     }
                 }
             }
-            val accumulation = if (isGpsFix && shouldAccumulateFare(sample.occupancyState)) fareMeasurement?.add(sample) else null
+            val accumulation = if (shouldAccumulateFare(sample.occupancyState) && (isGpsFix || sample.occupancyState == OccupancyState.OCCUPIED)) fareMeasurement?.add(sample) else null
+            if (accumulation != null || (sample.isFareContinuable && shouldAccumulateFare(sample.occupancyState) && (isGpsFix || sample.occupancyState == OccupancyState.OCCUPIED))) {
+                lastFareContinuableElapsedNanos = location.elapsedRealtimeNanos.takeIf { it > 0L } ?: nowElapsedRealtimeNanos
+                fareFallbackTicking = false
+            }
             if (isGpsFix) runtimeState = runtimeState.advance(sample)
             val restId = MeterRuntimeStore.snapshot.value.restIntervalId.takeIf { sample.occupancyState == OccupancyState.REST }
             val restDistance = runtimeState.restDistanceMeters.takeIf { restId != null }
@@ -286,6 +293,9 @@ class LocationMeasurementService : Service() {
             savedSampleCount.set(0)
             hasValidGpsFix = false
             latestGpsLocation = null
+            lastFareContinuableElapsedNanos = null
+            fareBeginElapsedNanos = null
+            fareFallbackTicking = false
             stationaryPlacesTracker.reset()
             MeterRuntimeStore.update { it.copy(currentLocation = CurrentLocationDisplayState(status = CurrentLocationStatus.GPS_LOADING)) }
             MeasurementDebugStore.update(MeasurementDebugSnapshot(running = true, sessionId = runtimeState.sampleState.dutySessionId, roadMode = runtimeState.sampleState.roadMode.name))
@@ -311,6 +321,11 @@ class LocationMeasurementService : Service() {
                 OccupancyState.valueOf(intent.getStringExtra(EXTRA_OCCUPANCY_STATE) ?: runtimeState.sampleState.occupancyState.name),
             )
             fareMeasurement?.setOccupancyState(runtimeState.sampleState.occupancyState)
+            if (runtimeState.sampleState.occupancyState == OccupancyState.OCCUPIED) {
+                fareBeginElapsedNanos = SystemClock.elapsedRealtimeNanos()
+                lastFareContinuableElapsedNanos = null
+                fareFallbackTicking = false
+            }
             MeasurementDebugStore.update { it.copy(roadMode = runtimeState.sampleState.roadMode.name) }
             MeterRuntimeStore.update { it.copy(roadMode = runtimeState.sampleState.roadMode) }
         } else if (action == ACTION_BEGIN_FARE) {
@@ -320,11 +335,15 @@ class LocationMeasurementService : Service() {
             val session = FareMeasurementSession(rule)
             fareMeasurement = session
             runtimeState = runtimeState.updateState(runtimeState.sampleState.roadMode, OccupancyState.OCCUPIED)
-            session.begin(OccupancyState.OCCUPIED)
+            fareBeginElapsedNanos = SystemClock.elapsedRealtimeNanos()
+            lastFareContinuableElapsedNanos = null
+            fareFallbackTicking = false
+            session.begin(OccupancyState.OCCUPIED, fareBeginElapsedNanos, Instant.now())
             session.setOccupancyState(OccupancyState.OCCUPIED)
             MeterRuntimeStore.update { it.copy(meterState = jp.usuiensan.taxijokemeter.domain.meter.MeterState.OCCUPIED) }
             Log.i(TAG, "料金計測=開始")
         } else if (action == ACTION_END_FARE) {
+            fareFallbackTicking = false
             val result = fareMeasurement?.end()
             result?.let { accumulation -> fareRuleOrNull()?.let { rule ->
                 val fare = FareCalculator.calculate(rule, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds)
@@ -366,6 +385,54 @@ class LocationMeasurementService : Service() {
                 restDistanceMeters = restDistance.toLong(),
             )
         }
+    }
+
+    /**
+     * Time fare must keep advancing even when no continuable location sample
+     * arrives (GPS lost / stale / network-only). Feed a synthetic
+     * POOR_ACCURACY sample carrying the current monotonic time; the session
+     * only accumulates elapsed time from it, never distance.
+     */
+    private fun tickFareFallbackIfNeeded() {
+        val session = fareMeasurement ?: return
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (!shouldTickFareFallback(
+                nowElapsedRealtimeNanos = now,
+                lastContinuableElapsedRealtimeNanos = lastFareContinuableElapsedNanos,
+                ticking = fareFallbackTicking,
+                occupancyState = runtimeState.sampleState.occupancyState,
+                fareActive = session.isActive,
+                fareBeginElapsedRealtimeNanos = fareBeginElapsedNanos,
+            )
+        ) return
+        fareFallbackTicking = true
+        val tick = DrivingSample(
+            dutySessionId = runtimeState.sampleState.dutySessionId,
+            timestamp = Instant.now(),
+            latitude = latestGpsLocation?.latitude ?: 0.0,
+            longitude = latestGpsLocation?.longitude ?: 0.0,
+            accuracyMeters = Double.POSITIVE_INFINITY,
+            speedMps = null,
+            bearingDegrees = null,
+            roadMode = runtimeState.sampleState.roadMode,
+            occupancyState = OccupancyState.OCCUPIED,
+            measurementQuality = MeasurementQuality.POOR_ACCURACY,
+            elapsedRealtimeNanos = now,
+            speedSource = jp.usuiensan.taxijokemeter.domain.measurement.SpeedSource.UNAVAILABLE,
+        )
+        val accumulation = session.add(tick) ?: return
+        val rule = fareRuleOrNull() ?: return
+        MeterRuntimeStore.update { current -> current.copy(
+            chargeableDistanceMeters = accumulation.chargeableDistanceMeters,
+            actualDistanceMeters = accumulation.actualDistanceMeters,
+            lowSpeedSeconds = accumulation.lowSpeedSeconds,
+            meteredFareYen = FareCalculator.calculate(rule, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds),
+            fareYen = totalFareYen(FareCalculator.calculate(rule, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds), current.fareAdjustmentType, current.fareAdjustmentPercent, current.fareChargesYen, current.tollChargesYen),
+            chargeProgress = jp.usuiensan.taxijokemeter.data.meter.ChargeProgressUiState(
+                ChargeProgressMode.TIME,
+                ChargeProgressMapper.fraction(rule, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds),
+            ),
+        ) }
     }
 
     private fun ensureFareMeasurementInitialized(): FareMeasurementSession? {
@@ -464,6 +531,7 @@ class LocationMeasurementService : Service() {
                 MeterRuntimeStore.update { it.copy(currentLocation = it.currentLocation.copy(status = CurrentLocationStatus.GPS_UNAVAILABLE)) }
             }
             if (MeasurementDebugStore.snapshot.value.running) {
+                tickFareFallbackIfNeeded()
                 val now = SystemClock.elapsedRealtimeNanos()
                 val estimate = speedGraphEstimator.update(now, null, imuMotionTracker.longitudinalAcceleration(latestGpsLocation?.bearing?.toDouble()), imuMotionTracker.state == ImuMountState.STABLE)
                 if (estimate.speedMps != null && latestGpsLocation != null && estimate.graphSpeedMps != null) {

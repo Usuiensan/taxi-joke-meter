@@ -24,6 +24,16 @@ class TripMeasurementAccumulator(private val fareRule: FareRule) {
     private var lowSpeedDuration = Duration.ZERO
     private var lastAcceptedSample: DrivingSample? = null
 
+    /**
+     * Drop the retained distance anchor without charging anything, e.g.
+     * when a degraded-accuracy pending interval is discarded on recovery:
+     * the next segment must measure from its own previous sample, not
+     * bridge across the discarded interval.
+     */
+    fun dropRetainedAnchor() {
+        lastAcceptedSample = null
+    }
+
     fun add(previous: DrivingSample, current: DrivingSample, distanceOnly: Boolean = false): MeasurementAccumulation {
         if (!current.isFareContinuable) lastAcceptedSample = null
         val distancePrevious = lastAcceptedSample ?: previous

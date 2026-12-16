@@ -30,10 +30,17 @@ class TripMeasurementAccumulator(private val fareRule: FareRule) {
         val mode = when {
             !previous.isFareContinuable || !current.isFareContinuable -> FareMeasurementMode.UNAVAILABLE
             current.isTimeFallback -> {
+                // Drop the retained distance anchor: the outage interval is
+                // charged as time, so recovery must not also charge the
+                // distance across it.
+                lastAcceptedSample = null
                 if (!distanceOnly) elapsedBetween(previous, current)?.let { if (!it.isZero) lowSpeedDuration = lowSpeedDuration.plus(it) }
                 FareMeasurementMode.TIME_FALLBACK
             }
-            previous.isTimeFallback -> FareMeasurementMode.DISTANCE
+            previous.isTimeFallback -> {
+                lastAcceptedSample = current
+                FareMeasurementMode.DISTANCE
+            }
             previous.isValid && current.isValid -> {
             val elapsed = elapsedBetween(distancePrevious, current)
             val distance = segmentDistanceMeters(distancePrevious, current)

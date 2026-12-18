@@ -230,16 +230,32 @@ class MeterController internal constructor(
     }
 
     fun togglePickupFee() {
-        if (MeterRuntimeStore.snapshot.value.meterState !in setOf(MeterState.OCCUPIED, MeterState.PAYMENT)) return
-        if (MeterRuntimeStore.snapshot.value.pickupFeeApplied) return
-        val amount = TripChargeSettingsStore(context).load().pickupFeeYen
-        if (amount <= 0) return
+        val current = MeterRuntimeStore.snapshot.value
+        if (current.meterState !in setOf(MeterState.OCCUPIED, MeterState.PAYMENT)) return
+        val selection = togglePickupFeeSelection(
+            applied = current.pickupFeeApplied,
+            appliedAmountYen = current.pickupFeeAmountYen,
+            settingsAmountYen = TripChargeSettingsStore(context).load().pickupFeeYen,
+        )
+        if (selection.chargesDeltaYen == 0L && selection.applied == current.pickupFeeApplied) return
         val tripIdAtInput = activeTripId()
-        MeterRuntimeStore.update { it.copy(pickupFeeApplied = true, fareChargesYen = it.fareChargesYen + amount, fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, it.fareChargesYen + amount, it.tollChargesYen)) }
+        MeterRuntimeStore.update {
+            val charges = it.fareChargesYen + selection.chargesDeltaYen
+            it.copy(
+                pickupFeeApplied = selection.applied,
+                pickupFeeAmountYen = selection.amountYen,
+                fareChargesYen = charges,
+                fareYen = totalFareYen(it.meteredFareYen, it.fareAdjustmentType, it.fareAdjustmentPercent, charges, it.tollChargesYen),
+            )
+        }
         enqueue {
             val tripId = tripIdAtInput ?: return@enqueue
             val db = database()
-            try { DutyRecordRepository(db).addChargeIfAbsent(tripId, "PICKUP_FEE", amount, Instant.now()) } finally { db.close() }
+            try {
+                // setCharge with 0 deletes the charge, so toggling off
+                // removes the saved pickup fee as well.
+                DutyRecordRepository(db).setCharge(tripId, "PICKUP_FEE", selection.amountYen, Instant.now())
+            } finally { db.close() }
         }
     }
 
@@ -317,7 +333,7 @@ class MeterController internal constructor(
         // not null or the previous trip's.
         val newTripId = UUID.randomUUID().toString()
         trip = null
-        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, tollChargesYen = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = newTripId, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
+        MeterRuntimeStore.update { it.copy(meterState = after.meterState, menu = after.menu, tripStartedAt = now, fareYen = fareRule.initialFareYen + initialChargeTotal, meteredFareYen = fareRule.initialFareYen, fareChargesYen = initialChargeTotal, tollChargesYen = 0, actualDistanceMeters = 0, chargeableDistanceMeters = 0, lowSpeedSeconds = 0, currentTripId = newTripId, currentTripNumber = null, chargeProgress = ChargeProgressMapper.initial(fareRule, it.latestSpeedMps), passengerCount = 1, waypointCount = 0, pickupFeeApplied = "PICKUP_FEE" in initialCharges, pickupFeeAmountYen = initialCharges["PICKUP_FEE"] ?: 0, restIntervalId = if (before == MeterState.REST) it.restIntervalId else null, restStartedAt = null, restDistanceMeters = if (before == MeterState.REST) it.restDistanceMeters else 0) }
         val session = currentSessionId() ?: return
         enqueue {
             val db = database()
@@ -514,6 +530,23 @@ internal fun tripStartCharges(state: MeterState, pendingReservation: Boolean, pi
     if (state == MeterState.PICKUP && pickupFeeYen > 0) put("PICKUP_FEE", pickupFeeYen)
     if (pendingReservation && reservationFeeYen > 0) put("RESERVATION", reservationFeeYen)
 }
+
+internal data class PickupFeeSelection(
+    val applied: Boolean,
+    val amountYen: Long,
+    val chargesDeltaYen: Long,
+)
+
+internal fun togglePickupFeeSelection(applied: Boolean, appliedAmountYen: Long, settingsAmountYen: Long): PickupFeeSelection =
+    if (applied) {
+        // Remove exactly what was applied, even if the settings amount
+        // changed after applying.
+        PickupFeeSelection(applied = false, amountYen = 0, chargesDeltaYen = -appliedAmountYen)
+    } else if (settingsAmountYen > 0) {
+        PickupFeeSelection(applied = true, amountYen = settingsAmountYen, chargesDeltaYen = settingsAmountYen)
+    } else {
+        PickupFeeSelection(applied = false, amountYen = 0, chargesDeltaYen = 0)
+    }
 
 internal fun meterAudioCueForTransition(before: MeterState, after: MeterState) = when {
     before != MeterState.OCCUPIED && after == MeterState.OCCUPIED -> MeterAudioCue.OCCUPIED

@@ -13,6 +13,7 @@ data class ReceiptPlaceData(
     val landmarkName: String?,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val roadName: String? = null,
 ) {
     /** 住所→施設名→座標の順で、記録済みの地点情報があれば必ず何か出る表示文字列。 */
     val displayText: String?

@@ -67,6 +67,7 @@ data class TripPlaceEntity(
     val reportAddress: String?,
     val landmarkName: String?,
     val landmarkDetail: String?,
+    val roadName: String? = null,
     val locationPrecision: String?,
     val source: String?,
 )

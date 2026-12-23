@@ -158,6 +158,15 @@ class ReverseGeocoderTest {
     }
 
     @Test
+    fun roadNameIsDroppedWhenAccuracyIsCoarse() {
+        assertEquals("土屋通り", roadNameForAccuracy("土屋通り", 30.0))
+        assertNull(roadNameForAccuracy("土屋通り", 30.1))
+        assertNull(roadNameForAccuracy("土屋通り", 180.0))
+        assertNull(roadNameForAccuracy("土屋通り", null))
+        assertNull(roadNameForAccuracy(null, 10.0))
+    }
+
+    @Test
     fun romanizedLabelIsNotUsedForLiveAddress() {
         val result = ReverseGeocodeResult("正道第4公園, Uji-shi, KY, Japan", "Uji-shi, KY, Japan", "正道第4公園", null, null, "Uji-shi", "Uji-shi")
         assertEquals(null, reportAddressForAccuracy(result, 150.0))

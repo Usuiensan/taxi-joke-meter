@@ -52,6 +52,10 @@ fun reportAddressForAccuracy(result: ReverseGeocodeResult, accuracyMeters: Doubl
     }
 }
 
+// 通り名は隣の道と取り違え得るため、現在地表示と同じく精度30m以内のときだけ使う。
+fun roadNameForAccuracy(roadName: String?, accuracyMeters: Double?): String? =
+    roadName?.takeIf { accuracyMeters != null && accuracyMeters <= PRECISE_MAX_METERS }
+
 fun addressDisplay(address: String?, facilityName: String?): String? {
     val trimmedAddress = address?.trim()?.takeIf(String::isNotEmpty) ?: return null
     val trimmedFacility = facilityName?.trim()?.takeIf(String::isNotEmpty) ?: return trimmedAddress

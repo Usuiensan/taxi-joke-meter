@@ -443,7 +443,7 @@ class MeterController internal constructor(
 
     private suspend fun resolveMissingPlaceAddresses(db: DutyDatabase, tripId: String) {
         val missing = db.dutyDao().findTripPlaces(tripId)
-            .filter { it.reportAddress.isNullOrBlank() && it.canonicalAddress.isNullOrBlank() && it.landmarkName.isNullOrBlank() }
+            .filter { (it.reportAddress.isNullOrBlank() && it.canonicalAddress.isNullOrBlank() && it.landmarkName.isNullOrBlank()) || it.roadName.isNullOrBlank() }
         if (missing.isEmpty()) return
         // 解決に失敗してもレシート自体は座標表示で保存する。待ちすぎないよう上限を付ける。
         kotlinx.coroutines.withTimeoutOrNull(PLACE_ADDRESS_RESOLVE_TIMEOUT_MS) {
@@ -468,6 +468,7 @@ class MeterController internal constructor(
             reportAddressForAccuracy(result, place.accuracyMeters ?: Double.POSITIVE_INFINITY),
             result.landmarkName,
             result.landmarkDetail,
+            result.roadName,
         )
     }
     private fun database() = DutyDatabase.build(context, databaseName)

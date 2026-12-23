@@ -42,6 +42,21 @@ class ReceiptTextRendererTest {
         assertTrue(text.contains("横浜駅東口"))
     }
 
+    @Test fun roadNameAppearsAboveAddressWithBlankLineBetween() {
+        val text = ReceiptTextRenderer.render(receipt.copy(
+            pickupPlace = ReceiptPlaceData("PICKUP", 0, at, "横浜市西区南幸", null, 35.464849, 139.623076, "国道1号"),
+            dropoffPlace = ReceiptPlaceData("DROPOFF", 0, at, "城陽市寺田正道", null, 34.856590, 135.777700, null),
+        ))
+        val lines = text.lines()
+        val roadIndex = lines.indexOfFirst { it.contains("国道1号") }
+        assertTrue(roadIndex >= 0)
+        assertEquals("", lines[roadIndex + 1])
+        assertTrue(lines[roadIndex + 2].contains("横浜市西区南幸"))
+        // 通り名が無い降車側には空行を入れない。
+        val dropoffIndex = lines.indexOfFirst { it.contains("城陽市寺田正道") }
+        assertTrue(lines[dropoffIndex + 1].isNotBlank())
+    }
+
     @Test fun rightAlignedRowsExposeLabelAndValueSeparately() {
         // PNG/PDF draw the value by measured ink width; character padding in
         // render() alone left full/half-width mixes with ragged right edges.

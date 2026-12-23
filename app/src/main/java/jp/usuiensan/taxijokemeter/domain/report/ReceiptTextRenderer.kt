@@ -55,9 +55,15 @@ object ReceiptTextRenderer {
     }
 
     private fun MutableList<ReceiptLine>.appendPlace(label: String, at: Instant?, place: ReceiptPlaceData?) {
-        val address = place?.displayText ?: "-"
-        add(ReceiptLine("$label ${at?.let(time::format) ?: "時刻不明"}  $address"))
-        place?.landmarkName?.takeIf { it.isNotBlank() && it != address }?.let { add(ReceiptLine("         $it")) }
+        val address = place?.displayText
+        val roadName = place?.roadName?.takeIf { it.isNotBlank() && it != address }
+        // 通り名と住所の間に空行一行（どちらかだけのときは入れない）。
+        add(ReceiptLine("$label ${at?.let(time::format) ?: "時刻不明"}  ${roadName ?: address ?: "-"}"))
+        if (roadName != null && address != null) {
+            add(ReceiptLine(""))
+            add(ReceiptLine("         $address"))
+        }
+        place?.landmarkName?.takeIf { it.isNotBlank() && it != address && it != roadName }?.let { add(ReceiptLine("         $it")) }
     }
 
     private fun MutableList<ReceiptLine>.addRight(label: String, value: String) {

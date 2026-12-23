@@ -45,6 +45,6 @@ class ReceiptRepository(private val database: DutyDatabase) {
 
     private fun fareRule(trip: TripEntity) = listOf(trip.fareInitialDistanceMeters, trip.fareInitialFareYen, trip.fareDistanceIncrementMeters, trip.fareDistanceIncrementFareYen, trip.fareLowSpeedLimitKmh?.toLong(), trip.fareLowSpeedTimeIncrementSeconds?.toLong()).takeIf { it.all { value -> value != null } }?.let { FareRule(it[0]!!, it[1]!!, it[2]!!, it[3]!!, it[4]!!.toInt(), it[5]!!.toInt()) }
     private fun charge(value: TripChargeEntity) = ReceiptChargeData(value.type, value.amountYen, value.label)
-    private fun TripPlaceEntity.toReceiptPlace() = ReceiptPlaceData(type, sequence, recordedAt, reportAddress ?: canonicalAddress, landmarkName, latitude, longitude)
+    private fun TripPlaceEntity.toReceiptPlace() = ReceiptPlaceData(type, sequence, recordedAt, reportAddress ?: canonicalAddress, landmarkName, latitude, longitude, roadName)
     private companion object { val TOLL_TYPES = setOf("TOLL", "PARKING", "REIMBURSEMENT") }
 }

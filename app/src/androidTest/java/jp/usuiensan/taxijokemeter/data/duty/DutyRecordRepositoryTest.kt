@@ -192,6 +192,7 @@ class DutyRecordRepositoryTest {
             reportAddress = null,
             landmarkName = null,
             landmarkDetail = null,
+            roadName = null,
         )
 
         val currentDropoff = database.dutyDao().findTripPlace(trip.id, "DROPOFF", 0)!!
@@ -205,6 +206,7 @@ class DutyRecordRepositoryTest {
             reportAddress = null,
             landmarkName = null,
             landmarkDetail = null,
+            roadName = null,
         )
         assertEquals("新しい住所", database.dutyDao().findTripPlace(trip.id, "DROPOFF", 0)?.canonicalAddress)
     }

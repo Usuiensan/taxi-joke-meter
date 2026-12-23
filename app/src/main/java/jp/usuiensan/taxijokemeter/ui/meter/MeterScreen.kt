@@ -815,6 +815,8 @@ private fun CurrentLocationDisplay(location: jp.usuiensan.taxijokemeter.data.met
     Column(modifier) {
         location.roadName?.let { Text(it, color = MeterWhite, fontSize = 26.sp) }
         val displayAddress = addressDisplay(location.areaText, location.facilityName)
+        // 通り名と住所の間に空行一行分あける（どちらかだけのときは入れない）。
+        if (location.roadName != null && displayAddress != null) Spacer(Modifier.height(26.dp))
         displayAddress?.let { Text(it, color = MeterWhite, fontSize = 24.sp) }
         location.facilityName?.takeIf { it != displayAddress && it != location.roadName }?.let { Text(it, color = MeterWhite, fontSize = 22.sp) }
         if (location.roadName == null && displayAddress == null && location.facilityName == null) Text(

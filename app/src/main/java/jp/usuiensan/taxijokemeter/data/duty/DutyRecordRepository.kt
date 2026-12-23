@@ -153,7 +153,7 @@ private fun RecordedPlace?.address() = this?.addressText
 private fun RecordedPlace?.precision() = this?.locationPrecision?.name
 private fun RecordedPlace?.sourceName() = this?.source?.name
 
-private fun RecordedPlace.toEntity(tripId: String, type: String, sequence: Int, id: String = UUID.randomUUID().toString()) = TripPlaceEntity(id, tripId, type, sequence, recordedAt, latitude, longitude, accuracyMeters, addressText, addressText, null, null, locationPrecision.name, source.name)
+private fun RecordedPlace.toEntity(tripId: String, type: String, sequence: Int, id: String = UUID.randomUUID().toString()) = TripPlaceEntity(id, tripId, type, sequence, recordedAt, latitude, longitude, accuracyMeters, addressText, addressText, null, null, null, locationPrecision.name, source.name)
 
 private fun TripEntity.pickupPlace() = placeOrNull(pickupLatitude, pickupLongitude, pickupAccuracyMeters, pickupRecordedAt, pickupAddressText, pickupLocationPrecision, pickupSource)
 private fun TripEntity.dropoffPlace() = placeOrNull(dropoffLatitude, dropoffLongitude, dropoffAccuracyMeters, dropoffRecordedAt, dropoffAddressText, dropoffLocationPrecision, dropoffSource)

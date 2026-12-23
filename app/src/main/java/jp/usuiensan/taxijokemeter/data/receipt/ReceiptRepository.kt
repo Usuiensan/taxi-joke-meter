@@ -10,6 +10,7 @@ import jp.usuiensan.taxijokemeter.domain.model.TripStatus
 import jp.usuiensan.taxijokemeter.domain.report.ReceiptChargeData
 import jp.usuiensan.taxijokemeter.domain.report.ReceiptData
 import jp.usuiensan.taxijokemeter.domain.report.ReceiptPlaceData
+import jp.usuiensan.taxijokemeter.domain.location.roadNameForAccuracy
 
 class ReceiptRepository(private val database: DutyDatabase) {
     suspend fun findForServiceDate(serviceDate: String): List<ReceiptData> = database.dutyDao().findCompletedTrips(serviceDate).map { toReceipt(it) }
@@ -45,6 +46,6 @@ class ReceiptRepository(private val database: DutyDatabase) {
 
     private fun fareRule(trip: TripEntity) = listOf(trip.fareInitialDistanceMeters, trip.fareInitialFareYen, trip.fareDistanceIncrementMeters, trip.fareDistanceIncrementFareYen, trip.fareLowSpeedLimitKmh?.toLong(), trip.fareLowSpeedTimeIncrementSeconds?.toLong()).takeIf { it.all { value -> value != null } }?.let { FareRule(it[0]!!, it[1]!!, it[2]!!, it[3]!!, it[4]!!.toInt(), it[5]!!.toInt()) }
     private fun charge(value: TripChargeEntity) = ReceiptChargeData(value.type, value.amountYen, value.label)
-    private fun TripPlaceEntity.toReceiptPlace() = ReceiptPlaceData(type, sequence, recordedAt, reportAddress ?: canonicalAddress, landmarkName, latitude, longitude, roadName)
+    private fun TripPlaceEntity.toReceiptPlace() = ReceiptPlaceData(type, sequence, recordedAt, reportAddress ?: canonicalAddress, landmarkName, latitude, longitude, roadNameForAccuracy(roadName, accuracyMeters))
     private companion object { val TOLL_TYPES = setOf("TOLL", "PARKING", "REIMBURSEMENT") }
 }

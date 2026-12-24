@@ -15,7 +15,7 @@ import java.util.Locale
 class AndroidReverseGeocoder(context: Context) : ReverseGeocoder {
     private val geocoder = Geocoder(context, Locale.JAPAN)
 
-    override suspend fun reverseGeocode(latitude: Double, longitude: Double): ReverseGeocodeResult? {
+    override suspend fun reverseGeocode(latitude: Double, longitude: Double, accuracyMeters: Double?): ReverseGeocodeResult? {
         return try {
             if (!Geocoder.isPresent()) return null
             val address = geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull() ?: return null

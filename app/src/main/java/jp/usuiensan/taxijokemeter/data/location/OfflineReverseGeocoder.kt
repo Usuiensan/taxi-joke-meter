@@ -21,7 +21,7 @@ class OfflineReverseGeocoder(private val context: Context) : ReverseGeocoder {
     @Volatile
     private var loadFailed: Boolean = false
 
-    override suspend fun reverseGeocode(latitude: Double, longitude: Double): ReverseGeocodeResult? =
+    override suspend fun reverseGeocode(latitude: Double, longitude: Double, accuracyMeters: Double?): ReverseGeocodeResult? =
         withContext(Dispatchers.IO) {
             val db = loadDatabase() ?: return@withContext null
             try {

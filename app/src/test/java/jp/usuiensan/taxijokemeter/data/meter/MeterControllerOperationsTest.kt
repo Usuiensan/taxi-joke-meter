@@ -154,5 +154,10 @@ class MeterControllerOperationsTest {
         assertFalse(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 2_000, 35.002, 139.0))
         assertTrue(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 2_000, 35.003, 139.0))
         assertTrue(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 61_001, 35.0, 139.0))
+        // 精度が15m以内へ改善したら10秒以上空けて取り直す（号補完のため）。
+        assertTrue(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 11_000, 35.0, 139.0, 40.0, 12.0))
+        assertFalse(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 5_000, 35.0, 139.0, 40.0, 12.0))
+        assertFalse(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 11_000, 35.0, 139.0, 12.0, 10.0))
+        assertFalse(shouldRefreshCurrentLocation(1_000, 35.0, 139.0, 11_000, 35.0, 139.0, 40.0, 20.0))
     }
 }

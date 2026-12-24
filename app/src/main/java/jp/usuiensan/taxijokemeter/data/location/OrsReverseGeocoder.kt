@@ -17,7 +17,7 @@ import java.net.URL
 class OrsReverseGeocoder(
     private val apiKey: String = BuildConfig.ORS_API_KEY,
 ) : ReverseGeocoder {
-    override suspend fun reverseGeocode(latitude: Double, longitude: Double): ReverseGeocodeResult? =
+    override suspend fun reverseGeocode(latitude: Double, longitude: Double, accuracyMeters: Double?): ReverseGeocodeResult? =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) {
                 Log.w(TAG, "ORS無効: API key未設定")

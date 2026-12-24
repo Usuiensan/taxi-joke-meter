@@ -72,6 +72,16 @@ data class CurrentLocationDisplayState(
 
 internal fun fareNotificationText(fareYen: Long) = "¥%,d".format(Locale.US, fareYen)
 
+/**
+ * The location reminder notification carries a 終了 action so measurement
+ * can be stopped without opening the app. It is hidden while a fare is
+ * being measured (occupied / payment), and the service re-checks the same
+ * condition when the action arrives so a stale notification cannot kill
+ * an in-progress trip.
+ */
+internal fun canStopMeasurementFromNotification(meterState: MeterState, fareActive: Boolean): Boolean =
+    !fareActive && meterState != MeterState.OCCUPIED && meterState != MeterState.PAYMENT
+
 internal fun MeterRuntimeSnapshot.toMeterRuntimeState() = MeterRuntimeState(dutyLifecycle, meterState, dutyActivity, roadMode, menu)
 
 data class SafetyWarning(

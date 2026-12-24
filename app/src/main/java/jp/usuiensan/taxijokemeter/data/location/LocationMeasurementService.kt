@@ -351,6 +351,7 @@ class LocationMeasurementService : Service() {
             session.setOccupancyState(OccupancyState.OCCUPIED)
             MeterRuntimeStore.update { it.copy(meterState = jp.usuiensan.taxijokemeter.domain.meter.MeterState.OCCUPIED) }
             Log.i(TAG, "料金計測=開始")
+            refreshForegroundNotification()
         } else if (action == ACTION_END_FARE) {
             fareFallbackTicking = false
             val result = fareMeasurement?.end()
@@ -360,6 +361,7 @@ class LocationMeasurementService : Service() {
                 MeterRuntimeStore.snapshot.value.currentTripId?.let { tripId -> scope.launch { DutyRecordRepository(database).updateTripMeasurement(tripId, accumulation.actualDistanceMeters, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds, fare) } }
             } }
             Log.i(TAG, "料金計測=終了 結果=${result ?: "未開始"}")
+            refreshForegroundNotification()
         } else if (action == ACTION_STOP_MEASUREMENT) {
             val meterState = MeterRuntimeStore.snapshot.value.meterState
             if (!canStopMeasurementFromNotification(meterState, fareMeasurement?.isActive == true) ||
@@ -500,6 +502,22 @@ class LocationMeasurementService : Service() {
 
     private fun updateForegroundNotification(fareYen: Long, liveUpdate: Boolean, showStopAction: Boolean) {
         NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(fareYen, liveUpdate, showStopAction))
+    }
+
+    /**
+     * Fare activity is not part of the observed (meterState, fareYen) pair,
+     * so ending a fare would not refresh the notification by itself and the
+     * 終了 action could stay hidden through TOTAL. Refresh explicitly after
+     * commands that change fare activity.
+     */
+    private fun refreshForegroundNotification() {
+        if (!MeasurementDebugStore.snapshot.value.running) return
+        val snapshot = MeterRuntimeStore.snapshot.value
+        updateForegroundNotification(
+            snapshot.fareYen,
+            liveUpdate = snapshot.meterState == jp.usuiensan.taxijokemeter.domain.meter.MeterState.OCCUPIED,
+            showStopAction = canStopMeasurementFromNotification(snapshot.meterState, fareMeasurement?.isActive == true),
+        )
     }
 
     private fun buildNotification(fareYen: Long, liveUpdate: Boolean, showStopAction: Boolean): android.app.Notification {

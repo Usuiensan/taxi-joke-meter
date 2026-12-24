@@ -51,20 +51,25 @@ class DutyMeasurementController(private val context: Context) {
         }
     }
 
-    fun start(roadMode: RoadMode, occupancyState: OccupancyState, fareRule: FareRule, sessionId: String = UUID.randomUUID().toString()): String {
+    fun start(roadMode: RoadMode, occupancyState: OccupancyState, fareRule: FareRule, sessionId: String = UUID.randomUUID().toString(), onStarted: (() -> Unit)? = null): String {
         this.sessionId = sessionId
         MeasurementDebugStore.update { it.copy(sessionId = sessionId) }
         val database = DutyDatabase.build(context)
         scope.launch {
             if (database.dutyDao().findSession(sessionId) == null) DutyRecordRepository(database).save(DutySession(sessionId, Instant.now(), null))
             database.close()
-            withContext(Dispatchers.Main) { context.startForegroundService(Intent(context, LocationMeasurementService::class.java).apply {
-            action = LocationMeasurementService.ACTION_START
-            putExtra(LocationMeasurementService.EXTRA_SESSION_ID, sessionId)
-            putExtra(LocationMeasurementService.EXTRA_ROAD_MODE, roadMode.name)
-            putExtra(LocationMeasurementService.EXTRA_OCCUPANCY_STATE, occupancyState.name)
-            putFareRuleExtras(fareRule)
-            }) }
+            withContext(Dispatchers.Main) {
+                context.startForegroundService(Intent(context, LocationMeasurementService::class.java).apply {
+                    action = LocationMeasurementService.ACTION_START
+                    putExtra(LocationMeasurementService.EXTRA_SESSION_ID, sessionId)
+                    putExtra(LocationMeasurementService.EXTRA_ROAD_MODE, roadMode.name)
+                    putExtra(LocationMeasurementService.EXTRA_OCCUPANCY_STATE, occupancyState.name)
+                    putFareRuleExtras(fareRule)
+                })
+                // Runs after ACTION_START is dispatched, so follow-up
+                // commands reach the service in order.
+                onStarted?.invoke()
+            }
         }
         return sessionId
     }
@@ -83,7 +88,24 @@ class DutyMeasurementController(private val context: Context) {
         })
     }
 
-    fun beginFareMeasurement(fareRule: FareRule) = context.startService(Intent(context, LocationMeasurementService::class.java).apply {
+    fun beginFareMeasurement(fareRule: FareRule) {
+        if (MeasurementDebugStore.snapshot.value.running) {
+            sendBeginFare(fareRule)
+            return
+        }
+        // Measurement was stopped (e.g. 終了 on the location notification)
+        // while the meter screen stayed resumed. Restart the full service
+        // first; ACTION_BEGIN_FARE alone would create a service with no
+        // location providers and no fallback watchdog, so the trip would
+        // never accumulate distance or time.
+        val session = resolveMeasurementSessionId(sessionId, MeasurementDebugStore.snapshot.value)
+            ?: UUID.randomUUID().toString()
+        start(MeterRuntimeStore.snapshot.value.roadMode, OccupancyState.OCCUPIED, fareRule, session) {
+            sendBeginFare(fareRule)
+        }
+    }
+
+    private fun sendBeginFare(fareRule: FareRule) = context.startService(Intent(context, LocationMeasurementService::class.java).apply {
         action = LocationMeasurementService.ACTION_BEGIN_FARE
         putFareRuleExtras(fareRule)
     })

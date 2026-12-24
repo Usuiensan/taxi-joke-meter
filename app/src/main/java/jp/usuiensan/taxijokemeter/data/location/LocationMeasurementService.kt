@@ -49,6 +49,7 @@ import jp.usuiensan.taxijokemeter.domain.safety.SafetyEventDetector
 import jp.usuiensan.taxijokemeter.domain.safety.SafetyEventSignal
 import jp.usuiensan.taxijokemeter.data.location.ImuMotionTracker
 import jp.usuiensan.taxijokemeter.data.meter.MeterRuntimeStore
+import jp.usuiensan.taxijokemeter.data.meter.canStopMeasurementFromNotification
 import jp.usuiensan.taxijokemeter.data.meter.fareNotificationText
 import jp.usuiensan.taxijokemeter.data.meter.toMeterRuntimeState
 import jp.usuiensan.taxijokemeter.data.meter.safetyWarningText
@@ -271,7 +272,7 @@ class LocationMeasurementService : Service() {
                 .collect { (meterState, fareYen) ->
                 val active = meterState == jp.usuiensan.taxijokemeter.domain.meter.MeterState.OCCUPIED
                 if (MeasurementDebugStore.snapshot.value.running) {
-                    updateForegroundNotification(fareYen, active)
+                    updateForegroundNotification(fareYen, active, canStopMeasurementFromNotification(meterState, fareMeasurement?.isActive == true))
                 }
             }
         }
@@ -359,6 +360,20 @@ class LocationMeasurementService : Service() {
                 MeterRuntimeStore.snapshot.value.currentTripId?.let { tripId -> scope.launch { DutyRecordRepository(database).updateTripMeasurement(tripId, accumulation.actualDistanceMeters, accumulation.chargeableDistanceMeters, accumulation.lowSpeedSeconds, fare) } }
             } }
             Log.i(TAG, "料金計測=終了 結果=${result ?: "未開始"}")
+        } else if (action == ACTION_STOP_MEASUREMENT) {
+            val meterState = MeterRuntimeStore.snapshot.value.meterState
+            if (!canStopMeasurementFromNotification(meterState, fareMeasurement?.isActive == true) ||
+                runtimeState.sampleState.occupancyState == OccupancyState.OCCUPIED
+            ) {
+                // Stale notification tapped after a trip started: never kill
+                // location measurement mid-fare.
+                Log.w(TAG, "計測終了=見送り meterState=$meterState fareActive=${fareMeasurement?.isActive == true}")
+                return START_NOT_STICKY
+            }
+            Log.i(TAG, "計測終了=通知の終了ボタン sessionId=${runtimeState.sampleState.dutySessionId}")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
         } else return START_NOT_STICKY
         MeasurementDebugStore.update { it.copy(processedCommands = it.processedCommands + MeasurementCommandDebug(
             action,
@@ -473,16 +488,21 @@ class LocationMeasurementService : Service() {
     }
 
     private fun startForegroundCompat() {
-        val notification = buildNotification(MeterRuntimeStore.snapshot.value.fareYen, false)
+        val snapshot = MeterRuntimeStore.snapshot.value
+        val notification = buildNotification(
+            snapshot.fareYen,
+            liveUpdate = false,
+            showStopAction = canStopMeasurementFromNotification(snapshot.meterState, fareMeasurement?.isActive == true),
+        )
         if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         else startForeground(NOTIFICATION_ID, notification)
     }
 
-    private fun updateForegroundNotification(fareYen: Long, liveUpdate: Boolean) {
-        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(fareYen, liveUpdate))
+    private fun updateForegroundNotification(fareYen: Long, liveUpdate: Boolean, showStopAction: Boolean) {
+        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(fareYen, liveUpdate, showStopAction))
     }
 
-    private fun buildNotification(fareYen: Long, liveUpdate: Boolean): android.app.Notification {
+    private fun buildNotification(fareYen: Long, liveUpdate: Boolean, showStopAction: Boolean): android.app.Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(if (liveUpdate) fareNotificationText(fareYen) else "乗務計測中")
             .apply { if (!liveUpdate) setContentText("GPS走行計測を継続しています") }
@@ -490,6 +510,14 @@ class LocationMeasurementService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true)
         if (liveUpdate) builder.setRequestPromotedOngoing(true).setShortCriticalText(fareNotificationText(fareYen))
+        if (showStopAction) {
+            val stopIntent = Intent(this, LocationMeasurementService::class.java).setAction(ACTION_STOP_MEASUREMENT)
+            builder.addAction(
+                0,
+                "終了",
+                PendingIntent.getService(this, STOP_ACTION_REQUEST_CODE, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+        }
         return builder.build()
     }
 
@@ -562,6 +590,7 @@ class LocationMeasurementService : Service() {
         const val ACTION_UPDATE_STATE = "jp.usuiensan.taxijokemeter.action.UPDATE_MEASUREMENT_STATE"
         const val ACTION_BEGIN_FARE = "jp.usuiensan.taxijokemeter.action.BEGIN_FARE_MEASUREMENT"
         const val ACTION_END_FARE = "jp.usuiensan.taxijokemeter.action.END_FARE_MEASUREMENT"
+        const val ACTION_STOP_MEASUREMENT = "jp.usuiensan.taxijokemeter.action.STOP_MEASUREMENT"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_ROAD_MODE = "road_mode"
         const val EXTRA_OCCUPANCY_STATE = "occupancy_state"
@@ -573,6 +602,7 @@ class LocationMeasurementService : Service() {
         const val EXTRA_LOW_SPEED_TIME_INCREMENT_SECONDS = "low_speed_time_increment_seconds"
         private const val CHANNEL_ID = "duty_measurement"
         private const val NOTIFICATION_ID = 1001
+        private const val STOP_ACTION_REQUEST_CODE = 1002
         private const val REST_DISTANCE_LIMIT_METERS = 1_000L
         private const val TAG = "LocationMeasurement"
     }

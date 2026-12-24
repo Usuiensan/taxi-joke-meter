@@ -283,6 +283,7 @@ class LocationMeasurementService : Service() {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Measurement commands must run on the main looper" }
         val action = intent?.action ?: return START_NOT_STICKY
         if (action == ACTION_START) {
+            MeasurementStopPreference.setStoppedByUser(this, false)
             runtimeState = MeasurementRuntimeState(DrivingSampleState(
                 intent.getStringExtra(EXTRA_SESSION_ID) ?: return START_NOT_STICKY,
                 RoadMode.valueOf(intent.getStringExtra(EXTRA_ROAD_MODE) ?: RoadMode.GENERAL.name),
@@ -373,8 +374,21 @@ class LocationMeasurementService : Service() {
                 return START_NOT_STICKY
             }
             Log.i(TAG, "計測終了=通知の終了ボタン sessionId=${runtimeState.sampleState.dutySessionId}")
+            // Persist the explicit stop first so AppShell's ON_RESUME
+            // auto-resume (closing the notification shade resumes the
+            // activity) cannot restart location updates right away.
+            MeasurementStopPreference.setStoppedByUser(this, true)
+            // Unregister location updates immediately, not only in
+            // onDestroy: Android's location-in-use indicator must clear
+            // as soon as 終了 is tapped.
+            locationManager.removeUpdates(listener)
+            sensorManager.unregisterListener(imuListener)
+            healthHandler.removeCallbacks(healthWatchdog)
+            MeasurementDebugStore.update { it.copy(running = false) }
+            MeterRuntimeStore.update { it.copy(currentLocation = CurrentLocationDisplayState(status = CurrentLocationStatus.STOPPED)) }
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+            stopSelf(startId)
             return START_NOT_STICKY
         } else return START_NOT_STICKY
         MeasurementDebugStore.update { it.copy(processedCommands = it.processedCommands + MeasurementCommandDebug(

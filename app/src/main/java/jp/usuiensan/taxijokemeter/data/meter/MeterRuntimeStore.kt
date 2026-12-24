@@ -61,7 +61,7 @@ data class MeterRuntimeSnapshot(
     val currentLocation: CurrentLocationDisplayState = CurrentLocationDisplayState(),
 )
 
-enum class CurrentLocationStatus { GPS_LOADING, GEOCODING, AVAILABLE, GEOCODE_UNAVAILABLE, GPS_UNAVAILABLE }
+enum class CurrentLocationStatus { GPS_LOADING, GEOCODING, AVAILABLE, GEOCODE_UNAVAILABLE, GPS_UNAVAILABLE, STOPPED }
 
 data class CurrentLocationDisplayState(
     val roadName: String? = null,

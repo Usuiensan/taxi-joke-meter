@@ -24,9 +24,21 @@ class DutyMeasurementController(private val context: Context) {
     private var sessionId: String? = null
 
     @Synchronized
-    fun ensureMeasurementRunning(fareRule: FareRule): String? {
+    fun ensureMeasurementRunning(fareRule: FareRule, explicitStart: Boolean = false): String? {
         sessionId = resolveMeasurementSessionId(sessionId, MeasurementDebugStore.snapshot.value)
         if (sessionId != null && MeasurementDebugStore.snapshot.value.running) return sessionId
+        if (!shouldStartMeasurement(MeasurementStopPreference.isStoppedByUser(context), explicitStart)) {
+            // The user stopped measurement from the notification; showing
+            // the meter screen must not silently restart location updates.
+            // Still initialize a session ID (without starting the service)
+            // so a later 実車 can reach beginFareMeasurement's explicit
+            // restart instead of bailing out on a null session after the
+            // process was recreated with the stop preference persisted.
+            sessionId = sessionId ?: UUID.randomUUID().toString()
+            MeasurementDebugStore.update { it.copy(sessionId = sessionId) }
+            return sessionId
+        }
+        if (explicitStart) MeasurementStopPreference.setStoppedByUser(context, false)
         startRequested = true
         sessionId = sessionId ?: UUID.randomUUID().toString()
         MeasurementDebugStore.update { it.copy(sessionId = sessionId) }
@@ -44,6 +56,9 @@ class DutyMeasurementController(private val context: Context) {
 
     fun resumeLocation(fareRule: FareRule) {
         if (!hasLocationPermission(context)) return
+        // ON_RESUME auto-resume must not undo an explicit 終了 from the
+        // location notification (closing the shade resumes the activity).
+        if (MeasurementStopPreference.isStoppedByUser(context)) return
         if (MeasurementDebugStore.snapshot.value.running) {
             context.startService(Intent(context, LocationMeasurementService::class.java).setAction(LocationMeasurementService.ACTION_RESTART_LOCATION))
         } else {
@@ -52,6 +67,7 @@ class DutyMeasurementController(private val context: Context) {
     }
 
     fun start(roadMode: RoadMode, occupancyState: OccupancyState, fareRule: FareRule, sessionId: String = UUID.randomUUID().toString()): String {
+        MeasurementStopPreference.setStoppedByUser(context, false)
         this.sessionId = sessionId
         MeasurementDebugStore.update { it.copy(sessionId = sessionId) }
         scope.launch { startAwaitingDispatch(roadMode, occupancyState, fareRule, sessionId) }
@@ -81,6 +97,7 @@ class DutyMeasurementController(private val context: Context) {
 
     fun stop() {
         startRequested = false
+        MeasurementStopPreference.setStoppedByUser(context, true)
         context.stopService(Intent(context, LocationMeasurementService::class.java))
     }
 
@@ -100,6 +117,8 @@ class DutyMeasurementController(private val context: Context) {
      * fare running for an already-voided trip.
      */
     suspend fun beginFareMeasurement(fareRule: FareRule) {
+        // 実車 is an explicit start: it clears a previous notification stop.
+        MeasurementStopPreference.setStoppedByUser(context, false)
         if (!MeasurementDebugStore.snapshot.value.running) {
             // Measurement was stopped (e.g. 終了 on the location
             // notification) while the meter screen stayed resumed. Restart

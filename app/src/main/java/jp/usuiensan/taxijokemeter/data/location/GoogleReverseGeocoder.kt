@@ -18,7 +18,7 @@ class GoogleReverseGeocoder(
     private val context: Context,
     private val apiKey: String = BuildConfig.GOOGLE_MAPS_API_KEY,
 ) : ReverseGeocoder {
-    override suspend fun reverseGeocode(latitude: Double, longitude: Double): ReverseGeocodeResult? = withContext(Dispatchers.IO) {
+    override suspend fun reverseGeocode(latitude: Double, longitude: Double, accuracyMeters: Double?): ReverseGeocodeResult? = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
             Log.w(TAG, "Google Geocoding無効: API key未設定")
             return@withContext null

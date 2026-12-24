@@ -22,6 +22,7 @@ import jp.usuiensan.taxijokemeter.domain.measurement.DrivingSample
 import jp.usuiensan.taxijokemeter.domain.measurement.OccupancyState
 import jp.usuiensan.taxijokemeter.domain.location.reportAddressForAccuracy
 import jp.usuiensan.taxijokemeter.domain.location.roadNameForAccuracy
+import jp.usuiensan.taxijokemeter.domain.location.JUSHO_GO_MAX_ACCURACY_METERS
 import jp.usuiensan.taxijokemeter.domain.location.PRECISE_MAX_METERS
 import jp.usuiensan.taxijokemeter.domain.location.ReverseGeocoder
 import jp.usuiensan.taxijokemeter.domain.meter.MeterAction
@@ -445,7 +446,7 @@ class MeterController internal constructor(
 
     private suspend fun resolveMissingPlaceAddresses(db: DutyDatabase, tripId: String) {
         val missing = db.dutyDao().findTripPlaces(tripId)
-            .filter { (it.reportAddress.isNullOrBlank() && it.canonicalAddress.isNullOrBlank() && it.landmarkName.isNullOrBlank()) || (it.roadName.isNullOrBlank() && (it.accuracyMeters ?: Double.POSITIVE_INFINITY) <= PRECISE_MAX_METERS) }
+            .filter { (it.reportAddress.isNullOrBlank() && it.canonicalAddress.isNullOrBlank() && it.landmarkName.isNullOrBlank()) || (it.roadName.isNullOrBlank() && (it.accuracyMeters ?: Double.POSITIVE_INFINITY) <= PRECISE_MAX_METERS) || (it.reportAddress?.trim()?.endsWith("番") == true && (it.accuracyMeters ?: Double.POSITIVE_INFINITY) <= JUSHO_GO_MAX_ACCURACY_METERS) }
         if (missing.isEmpty()) return
         // 解決に失敗してもレシート自体は座標表示で保存する。待ちすぎないよう上限を付ける。
         kotlinx.coroutines.withTimeoutOrNull(PLACE_ADDRESS_RESOLVE_TIMEOUT_MS) {
@@ -455,7 +456,7 @@ class MeterController internal constructor(
 
     private suspend fun resolvePlaceAddress(db: DutyDatabase, place: TripPlaceEntity) {
         val result = try {
-            reverseGeocoder.reverseGeocode(place.latitude, place.longitude)
+            reverseGeocoder.reverseGeocode(place.latitude, place.longitude, place.accuracyMeters)
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: Exception) {

@@ -1,7 +1,13 @@
 package jp.usuiensan.taxijokemeter.domain.location
 
 interface ReverseGeocoder {
-    suspend fun reverseGeocode(latitude: Double, longitude: Double): ReverseGeocodeResult?
+    // accuracyMeters は住居表示「号」のような細かい補完の可否判定に使う。
+    // 不明なら null（細かい補完はしない）。
+    suspend fun reverseGeocode(
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Double? = null,
+    ): ReverseGeocodeResult?
 }
 
 const val PRECISE_MAX_METERS = 30.0
@@ -131,4 +137,98 @@ private fun cleanJapaneseAddressLine(value: String): String? {
 
 private fun facilityName(address: ReverseGeocodeAddress): String? = address.featureName?.trim()?.takeIf {
     isJapaneseDisplayText(it) && it != address.roadName && !looksLikeAddress(it)
+}
+
+// ---- 住居表示「号」補完（国土地理院 基礎番号点、サーバーAPI経由） ----
+// 基礎番号点は街区縁上のフロンテージ中央付近で、間隔は10〜15m程度。
+// 号は隣と取り違えやすいため、通り名（30m）より厳しい条件でだけ付ける。
+// 基礎番号は実在の住居番号そのものではない点にも注意（対応する建物が
+// 無い番号もあり得る）ので、条件を満たさなければ従来の「番」表示に留める。
+const val JUSHO_GO_MAX_ACCURACY_METERS = 15.0
+
+data class JushoCandidate(
+    val address: String,
+    val municipality: String,
+    val town: String,
+    val ban: String,
+    val go: String,
+    val distanceMeters: Double,
+)
+
+/**
+ * 号を採用してよいか。
+ * - 精度15m以内が前提（フロンテージ間隔10〜15mと同程度まで）。
+ * - オフライン住所の町名・丁目と番が一致する（裏付けあり）場合は、
+ *   採用点まで25m以内（道路を挟んだ街区縁でも届く距離）かつ
+ *   次点（別の番・号）より3m以上近いこと。
+ * - 裏付けが無い場合は精度10m以内・採用点15m以内・次点より8m以上
+ *   近い場合だけ。
+ */
+fun shouldAdoptJushoGo(
+    accuracyMeters: Double?,
+    nearest: JushoCandidate?,
+    second: JushoCandidate?,
+    corroborated: Boolean,
+): Boolean {
+    if (accuracyMeters == null || nearest == null) return false
+    if (accuracyMeters > JUSHO_GO_MAX_ACCURACY_METERS) return false
+    if (nearest.go.isBlank() || nearest.ban.isBlank()) return false
+    val margin = second?.let { it.distanceMeters - nearest.distanceMeters }
+    return if (corroborated) {
+        nearest.distanceMeters <= 25.0 && (margin == null || margin >= 3.0)
+    } else {
+        accuracyMeters <= 10.0 && nearest.distanceMeters <= 15.0 &&
+            (margin == null || margin >= 8.0)
+    }
+}
+
+// 町名・丁目の表記ゆれ（高島二丁目 / 高島2丁目）を吸収して比べる。
+internal fun normalizeTownChome(value: String): String {
+    val digits = mapOf(
+        '一' to "1", '二' to "2", '三' to "3", '四' to "4", '五' to "5",
+        '六' to "6", '七' to "7", '八' to "8", '九' to "9",
+    )
+    return value.replace(Regex("([一二三四五六七八九十]+)丁目")) { match ->
+        val numeral = match.groupValues[1]
+        val number = when {
+            numeral == "十" -> "10"
+            numeral.startsWith("十") -> "1" + (digits[numeral[1]] ?: "")
+            numeral.endsWith("十") && numeral.length == 2 -> (digits[numeral[0]] ?: "") + "0"
+            numeral.length == 3 && numeral[1] == '十' ->
+                (digits[numeral[0]] ?: "") + (digits[numeral[2]] ?: "")
+            else -> digits[numeral.singleOrNull()] ?: numeral
+        }
+        number + "丁目"
+    }
+}
+
+/** オフライン等の既存住所が、候補の町名・丁目と番で裏付けになるか。 */
+fun jushoCorroborated(base: ReverseGeocodeResult, candidate: JushoCandidate): Boolean {
+    val baseTown = listOfNotNull(base.town, base.chome).joinToString("")
+    if (baseTown.isEmpty() || base.block.isNullOrBlank()) return false
+    return normalizeTownChome(baseTown) == normalizeTownChome(candidate.town) &&
+        base.block == candidate.ban
+}
+
+/**
+ * 採用した号を住所へ反映する。既存住所が「…14番」で終わっていれば
+ * 「2号」を足すだけにし、表記は既存側を保つ。そうでなければ候補の
+ * 住所（都道府県付き）から都道府県を落として使う。
+ */
+fun applyJushoGo(base: ReverseGeocodeResult, candidate: JushoCandidate): ReverseGeocodeResult {
+    val suffix = candidate.ban + "番"
+    fun withGo(address: String?): String? {
+        val trimmed = address?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        return if (trimmed.endsWith(suffix)) trimmed + candidate.go + "号" else null
+    }
+    val report = withGo(base.reportAddress)
+        ?: candidate.address.replace(Regex("^(北海道|東京都|京都府|大阪府|.{2,3}県)"), "")
+    val canonical = withGo(base.canonicalAddress) ?: candidate.address
+    return base.copy(
+        canonicalAddress = canonical,
+        reportAddress = report,
+        block = candidate.ban,
+        houseNumber = candidate.go,
+        formattedAddress = canonical,
+    )
 }

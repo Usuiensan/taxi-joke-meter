@@ -110,8 +110,13 @@ object MeterRuntimeStore {
 internal fun shouldRefreshCurrentLocation(
     lastGeocodedAtMillis: Long?, lastLatitude: Double?, lastLongitude: Double?,
     nowMillis: Long, latitude: Double, longitude: Double,
+    lastAccuracyMeters: Double? = null, accuracyMeters: Double? = null,
 ): Boolean {
     if (lastGeocodedAtMillis == null || nowMillis - lastGeocodedAtMillis >= 60_000L) return true
+    // 精度が号補完の条件（15m以内）へ入ったら、移動していなくても取り直す。
+    if (nowMillis - lastGeocodedAtMillis >= 10_000L &&
+        (lastAccuracyMeters == null || lastAccuracyMeters > 15.0) &&
+        accuracyMeters != null && accuracyMeters <= 15.0) return true
     if (lastLatitude == null || lastLongitude == null) return false
     val earthRadiusMeters = 6_371_000.0
     val dLat = Math.toRadians(latitude - lastLatitude)

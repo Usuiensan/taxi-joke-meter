@@ -99,6 +99,7 @@ class LocationMeasurementService : Service() {
     private var lastGeocodedAtMillis: Long? = null
     private var lastGeocodedLatitude: Double? = null
     private var lastGeocodedLongitude: Double? = null
+    private var lastGeocodedAccuracyMeters: Double? = null
     private val geocodeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private var hasValidGpsFix = false
     private var latestGpsLocation: Location? = null
@@ -133,16 +134,17 @@ class LocationMeasurementService : Service() {
                 mapped.copy(graphSpeedMps = estimate.graphSpeedMps)
             }
             if (isGpsFix && sample.isDisplayValid) hasValidGpsFix = true
-            if (sample.isDisplayValid && shouldRefreshCurrentLocation(lastGeocodedAtMillis, lastGeocodedLatitude, lastGeocodedLongitude, SystemClock.elapsedRealtime(), sample.latitude, sample.longitude) && geocodeInFlight.compareAndSet(false, true)) {
+            if (sample.isDisplayValid && shouldRefreshCurrentLocation(lastGeocodedAtMillis, lastGeocodedLatitude, lastGeocodedLongitude, SystemClock.elapsedRealtime(), sample.latitude, sample.longitude, lastGeocodedAccuracyMeters, sample.accuracyMeters) && geocodeInFlight.compareAndSet(false, true)) {
                 MeterRuntimeStore.update { it.copy(currentLocation = it.currentLocation.copy(status = CurrentLocationStatus.GEOCODING)) }
                 val latitude = sample.latitude
                 val longitude = sample.longitude
                 scope.launch {
                     try {
-                        val result = try { currentLocationGeocoder.reverseGeocode(latitude, longitude) } catch (exception: CancellationException) { throw exception } catch (_: Exception) { null }
+                        val result = try { currentLocationGeocoder.reverseGeocode(latitude, longitude, sample.accuracyMeters) } catch (exception: CancellationException) { throw exception } catch (_: Exception) { null }
                         lastGeocodedAtMillis = SystemClock.elapsedRealtime()
                         lastGeocodedLatitude = latitude
                         lastGeocodedLongitude = longitude
+                        lastGeocodedAccuracyMeters = sample.accuracyMeters
                         MeterRuntimeStore.update { state ->
                             state.copy(currentLocation = if (result == null || (result.roadName == null && result.areaText == null && result.facilityName == null)) {
                                 state.currentLocation.copy(status = CurrentLocationStatus.GEOCODE_UNAVAILABLE)

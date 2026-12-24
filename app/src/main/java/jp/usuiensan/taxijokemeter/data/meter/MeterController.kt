@@ -114,7 +114,7 @@ class MeterController internal constructor(
         when (action) {
             MeterAction.DEPART -> {
                 fareRule = FareRuleStore(context).load()
-                val id = measurement.ensureMeasurementRunning(fareRule) ?: return
+                val id = measurement.ensureMeasurementRunning(fareRule, explicitStart = true) ?: return
                 sessionId = id
                 MeterRuntimeStore.update { it.copy(dutyLifecycle = after.dutyLifecycle, meterState = after.meterState, menu = after.menu, dutySessionId = id) }
                 event(DutyEventType.DEPARTURE)

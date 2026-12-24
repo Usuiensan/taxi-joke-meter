@@ -309,6 +309,7 @@ private fun ReissueScreen(contentPadding: androidx.compose.foundation.layout.Pad
 private fun MeasurementDebugScreen(contentPadding: androidx.compose.foundation.layout.PaddingValues, showMeter: () -> Unit, showSettings: () -> Unit) {
     val context = LocalContext.current
     val runtime by MeterRuntimeStore.snapshot.collectAsState()
+    val measurement by MeasurementDebugStore.snapshot.collectAsState()
     val controller = remember { DutyMeasurementController(context) }
     var permissionGranted by remember {
         mutableStateOf(hasLocationPermission(context))
@@ -322,8 +323,8 @@ private fun MeasurementDebugScreen(contentPadding: androidx.compose.foundation.l
         Text("位置情報権限: ${if (permissionGranted) "許可" else "未許可"}")
         if (!permissionGranted) Button(onClick = { requestPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("権限を許可") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = permissionGranted && runtime.dutyLifecycle != jp.usuiensan.taxijokemeter.domain.meter.DutyLifecycle.ACTIVE, onClick = { controller.start(RoadMode.GENERAL, OccupancyState.EMPTY, fareRule) }) { Text("計測開始") }
-            Button(enabled = runtime.dutyLifecycle == jp.usuiensan.taxijokemeter.domain.meter.DutyLifecycle.ACTIVE, onClick = controller::stop) { Text("計測停止") }
+            Button(enabled = permissionGranted && !measurement.running, onClick = { controller.start(RoadMode.GENERAL, OccupancyState.EMPTY, fareRule) }) { Text("計測開始") }
+            Button(enabled = measurement.running, onClick = controller::stop) { Text("計測停止") }
         }
         Text("GPS health: ${runtime.gpsHealth}")
         Text("最新accuracy: ${runtime.latestAccuracyMeters?.let { "%.1f m".format(it) } ?: "未取得"}")

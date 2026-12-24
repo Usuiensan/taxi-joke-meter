@@ -826,6 +826,7 @@ private fun CurrentLocationDisplay(location: jp.usuiensan.taxijokemeter.data.met
                 CurrentLocationStatus.GEOCODE_UNAVAILABLE -> "住所を取得できません"
                 CurrentLocationStatus.GPS_UNAVAILABLE -> "位置情報を取得できません"
                 CurrentLocationStatus.AVAILABLE -> "住所を取得できません"
+                CurrentLocationStatus.STOPPED -> "位置情報は停止中（出庫・実車で再開）"
             },
             color = MeterWhite, fontSize = 22.sp,
         )

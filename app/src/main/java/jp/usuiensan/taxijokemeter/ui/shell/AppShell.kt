@@ -323,7 +323,7 @@ private fun MeasurementDebugScreen(contentPadding: androidx.compose.foundation.l
         Text("位置情報権限: ${if (permissionGranted) "許可" else "未許可"}")
         if (!permissionGranted) Button(onClick = { requestPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("権限を許可") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = permissionGranted && !measurement.running, onClick = { controller.start(RoadMode.GENERAL, OccupancyState.EMPTY, fareRule) }) { Text("計測開始") }
+            Button(enabled = permissionGranted && !measurement.running, onClick = { controller.start(RoadMode.GENERAL, OccupancyState.EMPTY, fareRule, sessionId = measurement.sessionId ?: runtime.dutySessionId ?: java.util.UUID.randomUUID().toString()) }) { Text("計測開始") }
             Button(enabled = measurement.running, onClick = controller::stop) { Text("計測停止") }
         }
         Text("GPS health: ${runtime.gpsHealth}")

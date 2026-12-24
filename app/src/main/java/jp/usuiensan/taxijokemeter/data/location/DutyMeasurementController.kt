@@ -30,6 +30,12 @@ class DutyMeasurementController(private val context: Context) {
         if (!shouldStartMeasurement(MeasurementStopPreference.isStoppedByUser(context), explicitStart)) {
             // The user stopped measurement from the notification; showing
             // the meter screen must not silently restart location updates.
+            // Still initialize a session ID (without starting the service)
+            // so a later 実車 can reach beginFareMeasurement's explicit
+            // restart instead of bailing out on a null session after the
+            // process was recreated with the stop preference persisted.
+            sessionId = sessionId ?: UUID.randomUUID().toString()
+            MeasurementDebugStore.update { it.copy(sessionId = sessionId) }
             return sessionId
         }
         if (explicitStart) MeasurementStopPreference.setStoppedByUser(context, false)

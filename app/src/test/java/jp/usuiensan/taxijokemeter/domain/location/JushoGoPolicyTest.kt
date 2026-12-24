@@ -74,6 +74,13 @@ class JushoGoPolicyTest {
     }
 
     @Test
+    fun applyDoesNotAppendGoToDifferentBlockWithSameSuffix() {
+        // 候補4番2号を、既存の14番へ末尾一致で足してはいけない。
+        val result = applyJushoGo(base(), candidate(10.0, ban = "4"))
+        assertEquals("横浜市西区高島二丁目4番2号", result.reportAddress)
+    }
+
+    @Test
     fun applyFallsBackToCandidateAddressWithoutPrefecture() {
         val noBan = base().copy(
             canonicalAddress = "神奈川県横浜市西区高島2丁目",

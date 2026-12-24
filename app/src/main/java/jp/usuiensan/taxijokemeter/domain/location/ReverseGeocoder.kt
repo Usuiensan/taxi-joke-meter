@@ -216,8 +216,11 @@ fun jushoCorroborated(base: ReverseGeocodeResult, candidate: JushoCandidate): Bo
  * 住所（都道府県付き）から都道府県を落として使う。
  */
 fun applyJushoGo(base: ReverseGeocodeResult, candidate: JushoCandidate): ReverseGeocodeResult {
+    // 既存表記を保つのは町名・丁目と番が一致するときだけ。末尾一致だけだと
+    // 候補4番が既存14番に号を足すような取り違えになる。
     val suffix = candidate.ban + "番"
     fun withGo(address: String?): String? {
+        if (!jushoCorroborated(base, candidate)) return null
         val trimmed = address?.trim()?.takeIf(String::isNotEmpty) ?: return null
         return if (trimmed.endsWith(suffix)) trimmed + candidate.go + "号" else null
     }
